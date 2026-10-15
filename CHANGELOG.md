@@ -1,5 +1,22 @@
 # Changelog — SpartanGym Backend
 
+## [2026-10-15] — T-002 Persistencia base (PostgreSQL, DbContext y Unit of Work)
+
+### Agregado
+- La API queda conectada a PostgreSQL 17 para guardar datos; todavía no expone datos nuevos.
+- Unidad de trabajo (`IUnitOfWork`): los casos de uso confirman sus cambios con una sola llamada, sobre la misma conexión del pedido.
+- Convención de nombres snake_case para tablas y columnas de la base de datos.
+- Cada módulo puede declarar la configuración de sus entidades y la API la descubre sola, sin registro manual.
+- Documentación para levantar PostgreSQL local con Docker y configurar la cadena de conexión (`docs/setup.md`).
+
+### Cambiado
+- La cadena de conexión se configura con user-secrets o con la variable de entorno `ConnectionStrings__Default`. Si falta, la API no arranca y muestra un mensaje de configuración en español.
+- La contraseña de PostgreSQL de `docker compose` sale de un archivo `.env` no versionado (`POSTGRES_PASSWORD`; plantilla en `.env.example`).
+- `.gitignore`: se agrega `.env`.
+
+### Eliminado
+- Contraseña de PostgreSQL escrita en texto plano en `appsettings.json` y `docker-compose.yml`.
+
 ## [2026-10-05] — T-001 Solución .NET base: capas, pipeline y convenciones HTTP
 
 ### Agregado
