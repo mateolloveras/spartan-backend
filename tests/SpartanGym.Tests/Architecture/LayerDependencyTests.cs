@@ -1,5 +1,6 @@
 using System.Reflection;
 using SpartanGym.Domain.Exceptions;
+using SpartanGym.Domain.Repositories;
 
 namespace SpartanGym.Tests.Architecture;
 
@@ -29,5 +30,20 @@ public class LayerDependencyTests
 
         Assert.DoesNotContain("SpartanGym.Infrastructure", referenced);
         Assert.DoesNotContain("SpartanGym.Presentation", referenced);
+    }
+
+    [Fact]
+    public void Application_NoReferenciaEfCoreNiNpgsql()
+    {
+        var referenced = ReferencedNames(typeof(SpartanGym.Application.DependencyInjection).Assembly);
+
+        Assert.DoesNotContain(referenced, n => n.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal));
+        Assert.DoesNotContain(referenced, n => n.StartsWith("Npgsql", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void IUnitOfWork_VivaEnDomain()
+    {
+        Assert.Equal(typeof(DomainException).Assembly, typeof(IUnitOfWork).Assembly);
     }
 }

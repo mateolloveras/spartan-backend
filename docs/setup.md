@@ -35,7 +35,7 @@ Presentation ← (composition root)
 **Infrastructure (`SpartanGym.Infrastructure`)**
 - Servicios de persistencia, caché, APIs externas, etc.
 - Registrados en `DependencyInjection.AddInfrastructure(...)`.
-- En T-001, vacío; T-002 agrega `DbContext`, `IUnitOfWork` y repositorios.
+- Desde T-002 registra `SpartanGymDbContext` (Npgsql, nombres snake_case) e `IUnitOfWork` (scoped). `AddInfrastructure` falla al arrancar si falta `ConnectionStrings:Default`. Todavía sin `DbSet` ni repositorios: los agregan los módulos.
 
 **Presentation (`SpartanGym.Presentation`)**
 - ASP.NET Core Web API.
@@ -87,12 +87,13 @@ Excepciones capturadas
 
 ```
 spartan-backend/
-├── .gitignore                   ← actualizado: +TestResults/, *.coverage
+├── .env.example                ← plantilla de .env (T-002); el .env real NO se versiona
+├── .gitignore                   ← actualizado: +TestResults/, *.coverage (T-001); +.env (T-002)
 ├── CLAUDE.md                    ← desactualizado (describe monolito viejo)
 ├── Directory.Build.props        ← centralización de propiedades (TFM, nullable)
 ├── Directory.Packages.props     ← versiones de todos los NuGet
 ├── SpartanGym.sln              ← solución con 5 proyectos
-├── docker-compose.yml          ← PostgreSQL 17 (sin cambios)
+├── docker-compose.yml          ← PostgreSQL 17; contraseña desde .env (T-002)
 ├── docs/
 │   ├── setup.md                ← este archivo
 │   └── contracts/
@@ -100,11 +101,13 @@ spartan-backend/
 ├── src/
 │   ├── SpartanGym.Domain/
 │   │   ├── SpartanGym.Domain.csproj
-│   │   └── Exceptions/
-│   │       ├── DomainException.cs
-│   │       ├── NotFoundException.cs
-│   │       ├── UnauthorizedException.cs
-│   │       └── ValidationException.cs
+│   │   ├── Exceptions/
+│   │   │   ├── DomainException.cs
+│   │   │   ├── NotFoundException.cs
+│   │   │   ├── UnauthorizedException.cs
+│   │   │   └── ValidationException.cs
+│   │   └── Repositories/
+│   │       └── IUnitOfWork.cs  ← T-002
 │   ├── SpartanGym.Application/
 │   │   ├── SpartanGym.Application.csproj
 │   │   ├── DependencyInjection.cs
@@ -114,7 +117,11 @@ spartan-backend/
 │   │       └── PagedResult.cs
 │   ├── SpartanGym.Infrastructure/
 │   │   ├── SpartanGym.Infrastructure.csproj
-│   │   └── DependencyInjection.cs
+│   │   ├── DependencyInjection.cs
+│   │   └── Persistence/        ← T-002
+│   │       ├── SpartanGymDbContext.cs
+│   │       ├── SpartanGymDbContextOptions.cs
+│   │       └── UnitOfWork.cs
 │   └── SpartanGym.Presentation/
 │       ├── SpartanGym.Presentation.csproj
 │       ├── Program.cs
@@ -138,10 +145,15 @@ spartan-backend/
         │   └── PipelineTests.cs
         ├── Architecture/
         │   └── LayerDependencyTests.cs
+        ├── Persistence/            ← T-002 (no requieren BD)
+        │   ├── ConnectionStringTests.cs
+        │   ├── PersistenceModelTests.cs
+        │   └── UnitOfWorkTests.cs
         └── Support/
             ├── SpartanWebApplicationFactory.cs
             ├── ProbeController.cs
             ├── ProbeCommand.cs
+            ├── PersistenceProbe.cs     ← T-002
             └── TestAuthHandler.cs
 ```
 
@@ -152,7 +164,8 @@ spartan-backend/
 ### Prerequisites
 
 - .NET 10 SDK instalado.
-- PostgreSQL 17 via Docker o instalado localmente.
+- PostgreSQL 17 via Docker (Docker Desktop o motor equivalente) o instalado localmente.
+- Archivo `.env` en la raíz de `spartan-backend/` con `POSTGRES_PASSWORD` (ver [Base de datos](#base-de-datos-postgresql)).
 - git.
 
 ### Compilar
@@ -170,7 +183,7 @@ Sin warnings ni errores.
 dotnet test SpartanGym.sln
 ```
 
-Deberían pasar 27 tests (unitarios e integración).
+Deberían pasar 42 tests (27 de T-001 + 15 de T-002, unitarios e integración). Ninguno requiere PostgreSQL levantado.
 
 ### Ejecutar la aplicación
 
@@ -194,6 +207,65 @@ curl -s http://localhost:5000/api/health | jq .
 # OpenAPI (solo Development)
 curl -s http://localhost:5000/api/openapi/v1.json | jq . | head -20
 ```
+
+---
+
+## Base de datos (PostgreSQL)
+
+Desde T-002 la API se conecta a PostgreSQL 17. El repo no contiene contraseñas: la contraseña del contenedor sale de `.env` (lo lee `docker-compose.yml`) y la cadena de conexión de la API sale de user-secrets o de una variable de entorno.
+
+### 1. Levantar PostgreSQL con Docker
+
+1. Crear el `.env` a partir de la plantilla (el `.env` está en `.gitignore`, no se commitea):
+   ```bash
+   cp .env.example .env
+   ```
+   Editar `POSTGRES_PASSWORD` y poner una contraseña propia. No reutilizar `spartan123`.
+2. Levantar el contenedor:
+   ```bash
+   docker compose up -d
+   ```
+   Contenedor `spartan-db`, imagen `postgres:17`, base `spartan_db`, usuario `postgres`, puerto `5432`.
+3. Si falta `POSTGRES_PASSWORD`, `docker compose` se detiene con el mensaje "Definí POSTGRES_PASSWORD en .env". Es lo esperado.
+
+### 2. Cadena de conexión de la API
+
+`appsettings.json` define `ConnectionStrings:Default` **sin contraseña**. La contraseña se agrega en tiempo de ejecución, con una de estas opciones:
+
+- **User-secrets (recomendado en local).** El proyecto `SpartanGym.Presentation` tiene `UserSecretsId` configurado.
+  ```bash
+  dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5432;Database=spartan_db;Username=postgres;Password=<la misma de .env>" --project src/SpartanGym.Presentation
+  ```
+- **Variable de entorno** (en .NET, `__` reemplaza a `:`):
+  ```bash
+  # bash
+  export ConnectionStrings__Default="Host=localhost;Port=5432;Database=spartan_db;Username=postgres;Password=<la misma de .env>"
+  ```
+  ```powershell
+  # PowerShell
+  $env:ConnectionStrings__Default = "Host=localhost;Port=5432;Database=spartan_db;Username=postgres;Password=<la misma de .env>"
+  ```
+
+Si la cadena no está configurada, la app no arranca y muestra: "Falta la cadena de conexión 'ConnectionStrings:Default'...". Es un error de configuración de arranque, no una respuesta HTTP.
+
+No hay migraciones todavía: la app no crea ni modifica tablas al arrancar (no hay `Migrate()` ni `EnsureCreated()`). La base queda vacía hasta que llegue la primera entidad.
+
+### 3. Advertencias sobre el volumen `spartan_data`
+
+- **`POSTGRES_PASSWORD` solo se aplica al inicializar el volumen.** Si `spartan_data` ya existía desde T-001, el contenedor conserva la contraseña vieja (`spartan123`) aunque `.env` tenga otra. En ese caso, o se usa en `.env` la contraseña con la que se creó el volumen, o se recrea el volumen (ver siguiente punto).
+- **`docker compose down -v` borra el volumen `spartan_data` y todos sus datos.** `docker compose down` (sin `-v`) conserva los datos. No usar `-v` salvo que la pérdida de datos sea intencional.
+- **La contraseña `spartan123` sigue en el historial de git** (commit `58829d8`, donde estaba en `docker-compose.yml` y `appsettings.json`). Si se usó en algún entorno compartido, rotarla.
+
+### 4. Verificar
+
+```bash
+dotnet run --project src/SpartanGym.Presentation
+curl -s http://localhost:5000/api/health
+```
+
+Debe responder 200. Con la base caída la app arranca igual (EF abre la conexión de forma perezosa) y `/api/health` sigue respondiendo 200: el health check no consulta la BD.
+
+> **Estado de verificación (T-002):** el arranque contra un PostgreSQL local real no se verificó todavía (Docker Desktop estaba apagado en la QA). Los tests de persistencia no requieren BD. Queda como verificación manual pendiente.
 
 ---
 
@@ -313,14 +385,21 @@ curl -s http://localhost:5000/api/openapi/v1.json | jq . | head -20
 | `xunit` | 2.9.3 | Apache-2.0 | Test runner |
 | `xunit.runner.visualstudio` | 3.1.4 | Apache-2.0 | Test explorer |
 | `Microsoft.AspNetCore.Mvc.Testing` | 10.0.0 | MIT | Integration tests |
+| `Microsoft.EntityFrameworkCore` | 10.0.1 | MIT | ORM (T-002) |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` | 10.0.0 | PostgreSQL License | Proveedor PostgreSQL para EF Core (T-002) |
+| `EFCore.NamingConventions` | 10.0.0 | MIT | Nombres snake_case en tablas y columnas (T-002) |
+| `Microsoft.Extensions.DependencyInjection.Abstractions` | 10.0.1 | MIT | Registro de servicios (T-002) |
+| `Microsoft.Extensions.Configuration.Abstractions` | 10.0.1 | MIT | Lectura de `ConnectionStrings` (T-002) |
 
 Central Package Management (`Directory.Packages.props`) centraliza todas las versiones; no hay deduplificación de `packages.lock.json`.
+
+**Desviación de versiones (T-002).** El plan preveía EF Core y las abstracciones `Microsoft.Extensions.*` en `10.0.0`. Con `10.0.0` el restore falla con NU1605: `Npgsql.EntityFrameworkCore.PostgreSQL` y `EFCore.NamingConventions` exigen EF Core `>= 10.0.1`. Por eso se subieron a `10.0.1` `Microsoft.EntityFrameworkCore`, `Microsoft.Extensions.DependencyInjection.Abstractions` y `Microsoft.Extensions.Configuration.Abstractions`. Son el mismo major (10); `Npgsql` y `NamingConventions` quedan en `10.0.0`. `dotnet list package --vulnerable --include-transitive` no reporta vulnerabilidades.
 
 ---
 
 ## Qué viene después
 
-- **T-002:** Persistencia base (DbContext, EF Core, Npgsql, IUnitOfWork, repositorios).
+- **T-002 (implementado):** Persistencia base (`SpartanGymDbContext`, EF Core, Npgsql, `IUnitOfWork`). Repositorios genéricos y entidades quedan para los módulos.
 - **T-006:** Keycloak (JWT Bearer, autenticación real, políticas de roles).
 - **Módulos de negocio:** Identidad, Membresías, Horarios, Entrenamiento, Asistencia, Dashboards (cada uno con Commands/Queries, Validators, Handlers, Controllers).
 
@@ -340,3 +419,5 @@ El CLAUDE.md del repositorio (`spartan-backend/CLAUDE.md`) describe el monolito 
 | Manejo de errores | No hay centralizado | `DomainExceptionHandler` | Nuevo |
 
 El CLAUDE.md original quedaría desfasado y debe ser reescrito por el equipo o la herramienta de documentación según las convenciones nuevas. **No se reescribió en T-001** porque lo aclaraba la spec: `documenter` lo evalúa al documentar.
+
+**Sigue desactualizado tras T-002.** Sus secciones de base de datos (`AppDbContext`, `Infrastructure/Entities/`, migraciones con `dotnet ef`, `appsettings.json` con la contraseña y "Connection string ya configurada") ya no reflejan el repo. Pendiente de reescritura por el equipo.
