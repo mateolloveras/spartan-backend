@@ -52,11 +52,13 @@ En `Program.cs`, este orden (crítico):
 1. **`UsePathBase("/api")`** — prefijo global; todas las rutas se sirven bajo `/api`.
 2. **`UseExceptionHandler()`** — captura excepciones y las delega a `DomainExceptionHandler`.
 3. **`UseStatusCodePages()`** — envuelve códigos HTTP 401, 403, 404, 500 en `ProblemDetails` customizados.
-4. **`UseCors("Angular")`** — habilita CORS desde `http://localhost:4200`.
-5. **`UseAuthentication()`** — (vacío hasta T-006, solo ordena el pipeline).
-6. **`UseAuthorization()`** — (vacío hasta T-006, solo ordena el pipeline).
+4. **`UseCors("Angular")`** — habilita CORS para los orígenes de `Cors:AllowedOrigins` (en desarrollo, `http://localhost:4200`).
+5. **`UseAuthentication()`** — valida el access token JWT de Keycloak (firma, emisor, audiencia y vigencia) y carga los claims. Ver [Autenticación y autorización](#autenticación-y-autorización-keycloak).
+6. **`UseAuthorization()`** — aplica la fallback policy y las políticas `Client`, `Employee` y `Admin`.
 7. **`MapControllers()`** — enruta a Controllers.
-8. **`MapOpenApi()`** — en Development: expone OpenAPI en `/api/openapi/v1.json`.
+8. **`MapOpenApi()`** — en Development: expone OpenAPI en `/api/openapi/v1.json`, con `AllowAnonymous()`.
+
+**Consecuencia de la fallback policy:** sin token, un verbo o un `Content-Type` incorrecto en una ruta existente responde 401 y no 405/415. Con token válido, responde 405/415 como antes. Una ruta que no existe sigue dando 404.
 
 ### Excepciones y errores
 
@@ -93,10 +95,15 @@ spartan-backend/
 ├── Directory.Build.props        ← centralización de propiedades (TFM, nullable)
 ├── Directory.Packages.props     ← versiones de todos los NuGet
 ├── SpartanGym.sln              ← solución con 5 proyectos
-├── docker-compose.yml          ← PostgreSQL 17; contraseña desde .env (T-002)
+├── docker-compose.yml          ← PostgreSQL 17 y Keycloak 26.8.4; contraseñas desde .env (T-002, T-006)
+├── keycloak/                   ← T-006
+│   ├── spartan-gym-realm.json  ← realm versionado (se importa al arrancar)
+│   ├── seed-users.sh           ← crea un usuario de prueba por rol
+│   └── .gitattributes          ← fuerza LF en el script
 ├── docs/
 │   ├── setup.md                ← este archivo
 │   └── contracts/
+│       ├── auth.md             ← contrato HTTP de GET /auth/whoami (T-006)
 │       └── setup.md            ← contrato HTTP definitivo
 ├── src/
 │   ├── SpartanGym.Domain/
@@ -128,7 +135,14 @@ spartan-backend/
 │       ├── DependencyInjection.cs
 │       ├── Properties/launchSettings.json
 │       ├── appsettings.json
+│       ├── Authentication/      ← T-006
+│       │   ├── AuthorizationPolicies.cs
+│       │   ├── KeycloakAuthenticationExtensions.cs
+│       │   └── KeycloakRoleClaimsMapper.cs
+│       ├── Documentation/       ← T-006
+│       │   └── BearerSecuritySchemeTransformer.cs
 │       ├── Controllers/
+│       │   ├── AuthController.cs    ← T-006
 │       │   └── HealthController.cs
 │       ├── Middleware/
 │       │   ├── DomainExceptionHandler.cs
@@ -165,7 +179,8 @@ spartan-backend/
 
 - .NET 10 SDK instalado.
 - PostgreSQL 17 via Docker (Docker Desktop o motor equivalente) o instalado localmente.
-- Archivo `.env` en la raíz de `spartan-backend/` con `POSTGRES_PASSWORD` (ver [Base de datos](#base-de-datos-postgresql)).
+- Keycloak 26.8.4 via Docker (mismo `docker compose`; ver [Keycloak](#keycloak-desarrollo-local)).
+- Archivo `.env` en la raíz de `spartan-backend/` con `POSTGRES_PASSWORD` y `KEYCLOAK_ADMIN_PASSWORD` (ver [Base de datos](#base-de-datos-postgresql) y [Keycloak](#keycloak-desarrollo-local)).
 - git.
 
 ### Compilar
@@ -183,7 +198,7 @@ Sin warnings ni errores.
 dotnet test SpartanGym.sln
 ```
 
-Deberían pasar 42 tests (27 de T-001 + 15 de T-002, unitarios e integración). Ninguno requiere PostgreSQL levantado.
+Deberían pasar 89 tests (T-001, T-002 y T-006, unitarios e integración). Ninguno requiere PostgreSQL ni Keycloak levantados: los tests de JWT firman tokens localmente.
 
 ### Ejecutar la aplicación
 
@@ -266,6 +281,120 @@ curl -s http://localhost:5000/api/health
 Debe responder 200. Con la base caída la app arranca igual (EF abre la conexión de forma perezosa) y `/api/health` sigue respondiendo 200: el health check no consulta la BD.
 
 > **Estado de verificación (T-002):** el arranque contra un PostgreSQL local real no se verificó todavía (Docker Desktop estaba apagado en la QA). Los tests de persistencia no requieren BD. Queda como verificación manual pendiente.
+
+> **Desde T-006:** `docker compose` exige también `KEYCLOAK_ADMIN_PASSWORD` en `.env`, incluso para levantar solo `db`. Ver [Keycloak](#keycloak-desarrollo-local).
+
+---
+
+## Autenticación y autorización (Keycloak)
+
+Desde T-006 la API valida access tokens JWT emitidos por Keycloak. No hay login en el backend: el front obtiene el token de Keycloak y lo envía en `Authorization: Bearer`. El backend no llama a Keycloak por request: valida la firma con las claves de los metadatos de la autoridad (cacheadas).
+
+### Pipeline y políticas
+
+- **Validación** (`AddKeycloakAuthentication`, esquema `Bearer`): valida firma, emisor (igual a `Keycloak:Authority`), audiencia (`Keycloak:Audience`) y vigencia. Tolerancia de reloj de 30 s. `MapInboundClaims` desactivado.
+- **Roles:** el mapper (`KeycloakRoleClaimsMapper`) toma `realm_access.roles` del access token y lo convierte en `ClaimTypes.Role`. No filtra: eso lo hace `whoami`. Sin jerarquía de roles.
+- **Políticas** (`AddAppAuthorization`): `Client`, `Employee` y `Admin`, cada una exige el rol correspondiente (`client`, `employee`, `admin`; sensibles a mayúsculas).
+- **Fallback policy:** todo endpoint exige un usuario autenticado. Excepciones: `GET /api/health` (`[AllowAnonymous]`) y OpenAPI en Development. Una ruta inexistente sigue dando 404, no 401.
+- **Respuestas:** 401 y 403 salen en `application/problem+json` con los mensajes en español de `ProblemDetailsDefaults`. En 401 no se expone el motivo del rechazo fuera de Development.
+- **Verbos y Content-Type:** sin token, un verbo o `Content-Type` incorrecto en una ruta existente responde 401 (no 405/415). Con token válido, responde 405/415.
+
+### Configuración
+
+| Clave | Valor de desarrollo | Variable de entorno (producción) | Notas |
+|---|---|---|---|
+| `Keycloak:Authority` | `http://localhost:8080/realms/spartan-gym` | `Keycloak__Authority` | Obligatoria. URI absoluta. Fuera de Development debe ser `https` o la app no arranca. Debe coincidir exactamente con el `iss` del token. |
+| `Keycloak:Audience` | `spartan-gym-api` | `Keycloak__Audience` | Obligatoria. El token debe incluirla en `aud`. |
+| `Cors:AllowedOrigins` | `["http://localhost:4200"]` | `Cors__AllowedOrigins__0` (y `__1`, ...) | Lista de orígenes. Se descartan vacíos y la `/` final. |
+
+Si falta `Keycloak:Authority` o `Keycloak:Audience`, o la autoridad no es una URI absoluta o no es `https` fuera de Development, la app no arranca y el mensaje nombra la clave y la variable de entorno.
+
+`appsettings.json` trae los valores de desarrollo. Fuera de Development, la autoridad `http://localhost...` no pasa la validación de HTTPS y la app no arranca: hay que definir `Keycloak__Authority` (https) en el entorno. `localhost:4200` queda permitido por CORS hasta que se sobrescriba `Cors__AllowedOrigins__0`.
+
+### Paquetes de autenticación
+
+| Paquete | Versión | Motivo |
+|---|---|---|
+| `Microsoft.AspNetCore.Authentication.JwtBearer` | 10.0.16 | Validación del Bearer. Sube de 10.0.12 por los parches de ASP.NET (NU1903). |
+| `Microsoft.IdentityModel.Protocols.OpenIdConnect` | 8.26.0 | Referencia directa para fijar `Microsoft.IdentityModel.*` a 8.26.0 (y con él `Microsoft.Bcl.Cryptography` 10.0.16). Corrige GHSA-jhxf-6qff-p2jg (NU1903). JwtBearer 10.0.16 todavía pide 8.19.2. Se puede quitar cuando JwtBearer traiga una versión corregida. |
+
+---
+
+## Keycloak (desarrollo local)
+
+Keycloak 26.8.4 corre en `docker-compose.yml` junto a PostgreSQL. El realm se importa al arrancar desde `keycloak/spartan-gym-realm.json`; los usuarios de prueba se crean con `keycloak/seed-users.sh`.
+
+### Qué contiene el realm
+
+- Realm `spartan-gym`.
+- Roles de realm `client`, `employee` y `admin`.
+- Client `spartan-gym-web` (público, sin secret): OpenID Connect, Standard flow, PKCE `S256`, redirect y web origins `http://localhost:4200`. Direct access grants desactivado.
+- Mapper de audiencia en el access token: agrega `spartan-gym-api` a `aud`.
+- Sin usuarios ni secretos en el JSON.
+
+### Variables de `.env`
+
+Plantilla en `.env.example`. Copiar a `.env` y reemplazar los valores:
+
+| Variable | Uso |
+|---|---|
+| `POSTGRES_PASSWORD` | Contraseña de PostgreSQL (`db`). |
+| `KEYCLOAK_ADMIN_PASSWORD` | Contraseña del admin de Keycloak (`KC_BOOTSTRAP_ADMIN_*`). Obligatoria para compose. |
+| `KEYCLOAK_SEED_CLIENT_PASSWORD` | Contraseña de `client@spartan-gym.test`. Solo la usa el seed. |
+| `KEYCLOAK_SEED_EMPLOYEE_PASSWORD` | Contraseña de `employee@spartan-gym.test`. Solo la usa el seed. |
+| `KEYCLOAK_SEED_ADMIN_PASSWORD` | Contraseña de `admin@spartan-gym.test`. Solo la usa el seed. |
+
+### Levantar y cargar usuarios
+
+```bash
+cd spartan-backend
+docker compose up -d                       # levanta db y keycloak
+docker compose exec keycloak bash /opt/keycloak/seed/seed-users.sh
+```
+
+En Git Bash (Windows), anteponer `MSYS_NO_PATHCONV=1` al comando de `exec`, o Git convierte la ruta `/opt/...`:
+
+```bash
+MSYS_NO_PATHCONV=1 docker compose exec keycloak bash /opt/keycloak/seed/seed-users.sh
+```
+
+El seed crea `client@spartan-gym.test`, `employee@spartan-gym.test` y `admin@spartan-gym.test`, con su rol de realm. Es repetible.
+
+Consola de administración: `http://localhost:8080` (usuario `admin`, contraseña `KEYCLOAK_ADMIN_PASSWORD`). Keycloak escucha solo en `127.0.0.1`.
+
+### Avisos
+
+- `docker compose` exige `KEYCLOAK_ADMIN_PASSWORD` y `POSTGRES_PASSWORD` aunque se levante un solo servicio. `docker compose up -d` levanta los dos servicios.
+- **Sin volumen:** los datos de Keycloak viven en el contenedor. Al recrearlo (`docker compose down` seguido de `up`, o borrar el contenedor) se pierden los usuarios: volver a correr el seed.
+- **Cambios en el realm:** el import no pisa un realm existente. Un cambio en `keycloak/spartan-gym-realm.json` exige recrear el contenedor de Keycloak (y volver a correr el seed).
+- El `iss` del token depende del host con el que se pidió: usar siempre `localhost:8080`, o la validación falla con 401.
+
+### Probar `whoami` con un token real
+
+1. Levantar Keycloak y correr el seed (ver arriba).
+2. Activar **temporalmente** Direct access grants en el client `spartan-gym-web` (consola de Keycloak: Clients > `spartan-gym-web` > Direct access grants). Es solo para esta prueba: dejarlo desactivado después.
+3. Pedir un token de un usuario de prueba:
+
+   ```bash
+   curl -s http://localhost:8080/realms/spartan-gym/protocol/openid-connect/token \
+     --form-string grant_type=password \
+     --form-string client_id=spartan-gym-web \
+     --form-string username=admin@spartan-gym.test \
+     --form-string password="$KEYCLOAK_SEED_ADMIN_PASSWORD" \
+     --form-string scope=openid
+   ```
+
+   Usar `access_token` de la respuesta (no `id_token`: el ID token no tiene la audiencia de la API).
+4. Llamar a la API (con `dotnet run --project src/SpartanGym.Presentation`):
+
+   ```bash
+   curl -s http://localhost:5000/api/auth/whoami -H "Authorization: Bearer $ACCESS_TOKEN"
+   # { "roles": ["admin"] }
+   ```
+
+5. Desactivar Direct access grants de nuevo.
+
+Sin token, o con el ID token, responde 401. Con el token de `client@` responde `{ "roles": ["client"] }`.
 
 ---
 
@@ -380,27 +509,33 @@ Debe responder 200. Con la base caída la app arranca igual (EF abre la conexió
 |---|---|---|---|
 | `MediatR` | 12.5.0 | Apache-2.0 | CommandQuery Separation, Behaviors |
 | `FluentValidation` | 12.1.0 | Apache-2.0 | Validación declarativa |
-| `Microsoft.AspNetCore.OpenApi` | 10.0.0 | MIT | OpenAPI / Swagger |
+| `Microsoft.AspNetCore.OpenApi` | 10.0.16 | MIT | OpenAPI (T-001; subido en T-006 por NU1903) |
 | `Microsoft.NET.Test.Sdk` | 17.14.1 | MIT | Tests |
 | `xunit` | 2.9.3 | Apache-2.0 | Test runner |
 | `xunit.runner.visualstudio` | 3.1.4 | Apache-2.0 | Test explorer |
-| `Microsoft.AspNetCore.Mvc.Testing` | 10.0.0 | MIT | Integration tests |
+| `coverlet.collector` | 6.0.4 | MIT | Cobertura de tests |
+| `Microsoft.AspNetCore.Mvc.Testing` | 10.0.16 | MIT | Integration tests (subido en T-006) |
 | `Microsoft.EntityFrameworkCore` | 10.0.1 | MIT | ORM (T-002) |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | 10.0.0 | PostgreSQL License | Proveedor PostgreSQL para EF Core (T-002) |
 | `EFCore.NamingConventions` | 10.0.0 | MIT | Nombres snake_case en tablas y columnas (T-002) |
-| `Microsoft.Extensions.DependencyInjection.Abstractions` | 10.0.1 | MIT | Registro de servicios (T-002) |
-| `Microsoft.Extensions.Configuration.Abstractions` | 10.0.1 | MIT | Lectura de `ConnectionStrings` (T-002) |
+| `Microsoft.Extensions.DependencyInjection.Abstractions` | 10.0.16 | MIT | Registro de servicios (T-002; subido en T-006 por NU1903) |
+| `Microsoft.Extensions.Configuration.Abstractions` | 10.0.16 | MIT | Lectura de configuración (T-002; subido en T-006 por NU1903) |
+| `Microsoft.AspNetCore.Authentication.JwtBearer` | 10.0.16 | MIT | Validación de access tokens de Keycloak (T-006) |
+| `Microsoft.IdentityModel.Protocols.OpenIdConnect` | 8.26.0 | MIT | Fija IdentityModel 8.26.0 por GHSA-jhxf-6qff-p2jg (T-006). Ver [Paquetes de autenticación](#paquetes-de-autenticación) |
+
+Transitivos relevantes: `Microsoft.IdentityModel.Tokens` 8.26.0 y `Microsoft.Bcl.Cryptography` 10.0.16 (el 10.0.2 de versiones anteriores tenía la vulnerabilidad). `dotnet list SpartanGym.sln package --vulnerable --include-transitive` no reporta hallazgos.
 
 Central Package Management (`Directory.Packages.props`) centraliza todas las versiones; no hay deduplificación de `packages.lock.json`.
 
-**Desviación de versiones (T-002).** El plan preveía EF Core y las abstracciones `Microsoft.Extensions.*` en `10.0.0`. Con `10.0.0` el restore falla con NU1605: `Npgsql.EntityFrameworkCore.PostgreSQL` y `EFCore.NamingConventions` exigen EF Core `>= 10.0.1`. Por eso se subieron a `10.0.1` `Microsoft.EntityFrameworkCore`, `Microsoft.Extensions.DependencyInjection.Abstractions` y `Microsoft.Extensions.Configuration.Abstractions`. Son el mismo major (10); `Npgsql` y `NamingConventions` quedan en `10.0.0`. `dotnet list package --vulnerable --include-transitive` no reporta vulnerabilidades.
+**Desviación de versiones (T-002).** El plan preveía EF Core y las abstracciones `Microsoft.Extensions.*` en `10.0.0`. Con `10.0.0` el restore falla con NU1605: `Npgsql.EntityFrameworkCore.PostgreSQL` y `EFCore.NamingConventions` exigen EF Core `>= 10.0.1`. Por eso se subió a `10.0.1` `Microsoft.EntityFrameworkCore`. Son el mismo major (10); `Npgsql` y `NamingConventions` quedan en `10.0.0`.
 
 ---
 
 ## Qué viene después
 
 - **T-002 (implementado):** Persistencia base (`SpartanGymDbContext`, EF Core, Npgsql, `IUnitOfWork`). Repositorios genéricos y entidades quedan para los módulos.
-- **T-006:** Keycloak (JWT Bearer, autenticación real, políticas de roles).
+- **T-006 (implementado):** Keycloak en el backend (JWT Bearer, roles `Client`/`Employee`/`Admin`, `GET /auth/whoami`, CORS por configuración).
+- **T-007 (front):** login contra Keycloak y guards en el front, consumen `GET /auth/whoami` y el contrato de `contracts/auth.md`.
 - **Módulos de negocio:** Identidad, Membresías, Horarios, Entrenamiento, Asistencia, Dashboards (cada uno con Commands/Queries, Validators, Handlers, Controllers).
 
 ---

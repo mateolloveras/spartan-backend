@@ -11,5 +11,22 @@ services:
     volumes:
       - spartan_data:/var/lib/postgresql/data
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    container_name: spartan-keycloak
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Definí KEYCLOAK_ADMIN_PASSWORD en .env}
+      # Solo las usa keycloak/seed-users.sh
+      KEYCLOAK_SEED_CLIENT_PASSWORD: ${KEYCLOAK_SEED_CLIENT_PASSWORD:-}
+      KEYCLOAK_SEED_EMPLOYEE_PASSWORD: ${KEYCLOAK_SEED_EMPLOYEE_PASSWORD:-}
+      KEYCLOAK_SEED_ADMIN_PASSWORD: ${KEYCLOAK_SEED_ADMIN_PASSWORD:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./keycloak/spartan-gym-realm.json:/opt/keycloak/data/import/spartan-gym-realm.json:ro
+      - ./keycloak/seed-users.sh:/opt/keycloak/seed/seed-users.sh:ro
+
 volumes:
   spartan_data:

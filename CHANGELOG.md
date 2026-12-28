@@ -1,5 +1,24 @@
 # Changelog — SpartanGym Backend
 
+## [2026-12-28] — T-006 Keycloak en el backend: JWT, roles y CORS
+
+### Agregado
+- La API valida los tokens de Keycloak: solo entran las peticiones con un access token válido (firma, emisor, audiencia y vigencia).
+- Todos los endpoints exigen autenticación por defecto, salvo `GET /api/health` y la documentación OpenAPI en desarrollo.
+- Nuevo endpoint `GET /api/auth/whoami`: devuelve los roles de la aplicación (`client`, `employee`, `admin`) del usuario autenticado. Un token válido sin esos roles responde una lista vacía.
+- Autorización por rol disponible para los módulos: `Client`, `Employee` y `Admin`. Sin jerarquía entre roles.
+- El documento OpenAPI declara el esquema de seguridad Bearer.
+- Keycloak 26.8.4 en `docker-compose.yml`, con el realm `spartan-gym` importado desde `keycloak/spartan-gym-realm.json` (roles, client `spartan-gym-web` con PKCE y audiencia `spartan-gym-api`).
+- Script `keycloak/seed-users.sh` que crea un usuario de prueba por rol.
+- Contrato HTTP de auth (`docs/contracts/auth.md`) con los claims del access token que usa el front.
+
+### Cambiado
+- Los orígenes de CORS salen de `Cors:AllowedOrigins` en lugar de estar fijos en el código. Por defecto sigue `http://localhost:4200`.
+- Keycloak y la validación del token se configuran con `Keycloak:Authority` y `Keycloak:Audience` (variables `Keycloak__Authority` y `Keycloak__Audience`). Si faltan, o si la autoridad no es `https` fuera de desarrollo, la API no arranca y el mensaje indica la clave.
+- Sin token, un verbo o un `Content-Type` incorrecto en una ruta protegida responde 401 en vez de 405 o 415. Con token válido, la respuesta no cambia.
+- `docker compose` exige `KEYCLOAK_ADMIN_PASSWORD` en `.env` además de `POSTGRES_PASSWORD`, incluso para levantar solo la base de datos.
+- Paquetes: ASP.NET Core 10.0.16 (JwtBearer, OpenAPI, Mvc.Testing y abstracciones de `Microsoft.Extensions`); `Microsoft.IdentityModel.Protocols.OpenIdConnect` 8.26.0 fijado para corregir la vulnerabilidad GHSA-jhxf-6qff-p2jg (NU1903).
+
 ## [2026-10-15] — T-002 Persistencia base (PostgreSQL, DbContext y Unit of Work)
 
 ### Agregado
