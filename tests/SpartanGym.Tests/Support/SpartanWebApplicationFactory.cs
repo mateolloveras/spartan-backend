@@ -12,6 +12,8 @@ public class SpartanWebApplicationFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        // https: algunos tests levantan la app en Production
+        builder.UseSetting("Keycloak:Authority", "https://keycloak.test/realms/spartan-gym");
 
         builder.ConfigureTestServices(services =>
         {

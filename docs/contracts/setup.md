@@ -4,6 +4,8 @@
 
 Todos los endpoints se escriben relativos a esta base. La ruta completa de cada endpoint es `/api/{path}`.
 
+**Autenticación por defecto (T-006):** todo endpoint exige un access token de Keycloak, salvo `GET /health` y OpenAPI (solo en Development). Ver `contracts/auth.md`.
+
 ---
 
 ## Health — Endpoint de infraestructura
@@ -93,7 +95,7 @@ Los mensajes están en inglés y no tienen garantía de estructura. El frontend 
 
 ### Status 401 — No autorizado
 
-**Cuándo:** Sin token, token vencido, o la operación lanza `UnauthorizedException` de dominio.
+**Cuándo:** Sin token, token mal formado, firma inválida, emisor o audiencia incorrectos, token vencido (tolerancia de 30 s), o la operación lanza `UnauthorizedException` de dominio. También en rutas protegidas sin token, aunque el verbo o el `Content-Type` sean incorrectos (ver 405 y 415).
 
 ```json
 {
@@ -200,6 +202,8 @@ El campo `detail` **nunca** expone detalles internos de la excepción (stack tra
 
 **Nota:** El `title` está en inglés (generado por ASP.NET). Los campos `detail` y `errors` **no aparecen**. El `trace_id` puede estar presente.
 
+**Sin token:** en una ruta protegida, un verbo incorrecto responde **401**, no 405 (la fallback policy exige autenticación antes de resolver el verbo). Con token válido, responde 405.
+
 ---
 
 ### Status 415 — Unsupported Media Type
@@ -215,6 +219,8 @@ El campo `detail` **nunca** expone detalles internos de la excepción (stack tra
 ```
 
 **Nota:** Al igual que 405, el `title` está en inglés y no hay `detail` ni `errors`.
+
+**Sin token:** en una ruta protegida, un `Content-Type` incorrecto responde **401**, no 415. Con token válido, responde 415.
 
 ---
 
@@ -250,5 +256,5 @@ El campo `detail` **nunca** expone detalles internos de la excepción (stack tra
    }
    ```
    Se recomienda mostrar todos los mensajes o solo el primero, según la UX.
-3. **CORS:** El frontend en `http://localhost:4200` puede hacer requests. El header `Access-Control-Allow-Origin` está presente en todas las respuestas.
+3. **CORS:** El frontend en `http://localhost:4200` puede hacer requests (origen configurado en `Cors:AllowedOrigins`; ver `docs/setup.md`). El header `Access-Control-Allow-Origin` está presente en las respuestas de los orígenes permitidos.
 4. **Timeout y reintentos:** No hay endpoint de salud pública aparte de `GET /api/health`. Úsalo para sondear disponibilidad del servidor.

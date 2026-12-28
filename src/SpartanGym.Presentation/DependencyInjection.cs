@@ -1,3 +1,5 @@
+using SpartanGym.Presentation.Authentication;
+using SpartanGym.Presentation.Documentation;
 using SpartanGym.Presentation.Middleware;
 using SpartanGym.Presentation.Serialization;
 
@@ -7,7 +9,8 @@ public static class DependencyInjection
 {
     public const string CorsPolicy = "Angular";
 
-    public static IServiceCollection AddPresentation(this IServiceCollection services)
+    public static IServiceCollection AddPresentation(
+        this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
         services.AddControllers()
             .AddJsonOptions(o => JsonConventions.Apply(o.JsonSerializerOptions));
@@ -16,15 +19,20 @@ public static class DependencyInjection
 
         services.AddExceptionHandler<DomainExceptionHandler>();
         services.AddProblemDetails(o => o.CustomizeProblemDetails = ProblemDetailsDefaults.Customize);
-        services.AddOpenApi();
+        services.AddOpenApi(o => o.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
+
+        var allowedOrigins = (configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+            .Where(origin => !string.IsNullOrWhiteSpace(origin))
+            .Select(origin => origin.TrimEnd('/'))
+            .ToArray();
 
         services.AddCors(o => o.AddPolicy(CorsPolicy, policy => policy
-            .WithOrigins("http://localhost:4200")
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()));
 
-        services.AddAuthentication();
-        services.AddAuthorization();
+        services.AddKeycloakAuthentication(configuration, environment);
+        services.AddAppAuthorization();
 
         return services;
     }

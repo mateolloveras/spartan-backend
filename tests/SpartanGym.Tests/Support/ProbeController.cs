@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SpartanGym.Application.Common;
 using SpartanGym.Domain.Exceptions;
+using SpartanGym.Presentation.Authentication;
 
 namespace SpartanGym.Tests.Support;
 
@@ -33,6 +34,7 @@ public class ProbeController : ControllerBase
     }
 
     [HttpPost("validate")]
+    [AllowAnonymous]
     public async Task<IActionResult> Validate([FromBody] ProbeValidateRequest request, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new ProbeCommand(request.UserId, request.PageSize), cancellationToken);
@@ -40,6 +42,7 @@ public class ProbeController : ControllerBase
     }
 
     [HttpGet("throw/{kind}")]
+    [AllowAnonymous]
     public IActionResult Throw(string kind)
     {
         throw kind switch
@@ -53,6 +56,7 @@ public class ProbeController : ControllerBase
     }
 
     [HttpGet("paged")]
+    [AllowAnonymous]
     public IActionResult Paged()
     {
         var items = new List<ProbeItemDto>
@@ -65,6 +69,33 @@ public class ProbeController : ControllerBase
     [HttpGet("admin-only")]
     [Authorize(Roles = "admin")]
     public IActionResult AdminOnly()
+    {
+        return Ok();
+    }
+
+    [HttpGet("default-protected")]
+    public IActionResult DefaultProtected()
+    {
+        return Ok();
+    }
+
+    [HttpGet("policy/client")]
+    [Authorize(Policy = AuthorizationPolicies.Client)]
+    public IActionResult ClientPolicy()
+    {
+        return Ok();
+    }
+
+    [HttpGet("policy/employee")]
+    [Authorize(Policy = AuthorizationPolicies.Employee)]
+    public IActionResult EmployeePolicy()
+    {
+        return Ok();
+    }
+
+    [HttpGet("policy/admin")]
+    [Authorize(Policy = AuthorizationPolicies.Admin)]
+    public IActionResult AdminPolicy()
     {
         return Ok();
     }
