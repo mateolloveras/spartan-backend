@@ -3,7 +3,7 @@
 ## Proyecto
 API REST del sistema de gestión de gimnasio **Molon Labe**. La consume el frontend Angular del repo hermano `spartan-frontend`.
 
-Implementado hasta ahora: solución base, persistencia base, autenticación con Keycloak y el usuario (`User`, T-012: sincronización de la sesión, ficha y datos de contacto). Primera entidad, primer repositorio y primera migración (`InitialCreate`, tabla `users`).
+Implementado hasta ahora: solución base, persistencia base, autenticación con Keycloak y el usuario (`User`, T-012: sincronización de la sesión, ficha y datos de contacto). T-013: listado, ficha y resumen de usuarios para admin. Tabla `users` con las migraciones `InitialCreate` y `AddUserListing`.
 
 ## Stack
 - .NET 10 (ASP.NET Core Web API), solución `SpartanGym.sln`, namespace `SpartanGym.*`.
@@ -24,7 +24,7 @@ Clean Architecture: cuatro proyectos en `src/` más `tests/SpartanGym.Tests`.
 
 Cada operación va en `Application/Features/<Modulo>/Commands|Queries/<Nombre>/`. Existen `Features/Auth/Queries/WhoAmI/` y `Features/Users/`.
 
-Endpoints existentes: `GET /api/health` (público), `GET /api/auth/whoami`, `POST /api/users/me/sync`, `GET /api/users/me` y `PUT /api/users/me`. Contrato de usuarios: `docs/contracts/users.md`. El prefijo `/api` lo pone `UsePathBase`. OpenAPI se expone solo en Development, en `/api/openapi/v1.json`, sin visor.
+Endpoints existentes: `GET /api/health` (público), `GET /api/auth/whoami`, `POST /api/users/me/sync`, `GET /api/users/me` y `PUT /api/users/me`. Solo admin (T-013): `GET /api/users` (listado paginado con `search`, `role` y `status`), `GET /api/users/{id}` y `GET /api/users/summary`. Contrato de usuarios: `docs/contracts/users.md`. El prefijo `/api` lo pone `UsePathBase`. OpenAPI se expone solo en Development, en `/api/openapi/v1.json`, sin visor.
 
 ## Cómo levantar
 1. `cp .env.example .env` y completar las contraseñas (`.env` lo usa `docker compose` y no se versiona).
@@ -60,6 +60,7 @@ Tests con PostgreSQL: `SPARTAN_TEST_DB` (cadena al servidor; crea y borra `spart
 - Entidades `XxxEntity : BaseEntity`, sin `DbSet`: se usan con `context.Set<T>()`. Reciben `now` como parámetro (`TimeProvider` inyectado). Las reglas de negocio van en la entidad.
 - Repositorios: `GetBy…Async` con seguimiento, `…ReadOnlyAsync` sin seguimiento. No se usa `Update()` sobre entidades ya seguidas.
 - Índices únicos con nombre `ux_<tabla>_<columnas>`. Cada índice nuevo necesita su entrada en `UniqueConstraintMessages` (si no, la violación da 500). `UnitOfWork` traduce el 23505 a `DomainException`.
+- Índices no únicos con nombre `ix_<tabla>_<columnas>` (p. ej. `ix_users_status_role`).
 - Correlativos: columna identity (`UseIdentityAlwaysColumn`). Pueden tener huecos.
 - Enums en base y JSON como snake_case (`SnakeCaseEnumConverter`).
 - Concurrencia: el handler captura `DomainException` solo cuando puede resolverla releyendo; nunca vuelve a guardar.
@@ -70,6 +71,7 @@ Tests con PostgreSQL: `SPARTAN_TEST_DB` (cadena al servidor; crea y borra `spart
 - Fechas en `DateTimeOffset` UTC; snake_case en base y JSON; enums como string en snake_case.
 - Mensajes de error en español.
 - Paginación con `page` y `page_size`; respuesta `PagedResult<T>` (`items`, `page`, `page_size`, `total_count`).
+- Listado paginado (patrón de T-013): la query hereda `PagedQuery` y recibe los parámetros como `string?`, para que el 400 salga por parámetro; su validator hereda `PagedQueryValidator<T>`. El repositorio recibe criterios de Domain y `PageRequest` en `SearchAsync(criteria, page)`, usa `ToPageAsync` con un orden que termine en columna única, y el controller pasa los strings sin validar.
 
 Los errores salen como `ProblemDetails` (`DomainExceptionHandler`): FluentValidation y `ValidationException` 400, `UnauthorizedException` 401, `NotFoundException` 404, `DomainException` 409, cualquier otra 500.
 

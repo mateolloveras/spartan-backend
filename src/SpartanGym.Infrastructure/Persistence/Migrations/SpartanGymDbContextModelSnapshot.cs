@@ -20,6 +20,7 @@ namespace SpartanGym.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.9")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "unaccent");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("SpartanGym.Domain.Entities.UserEntity", b =>
@@ -107,6 +108,9 @@ namespace SpartanGym.Infrastructure.Persistence.Migrations
                     b.HasIndex("MemberNumber")
                         .IsUnique()
                         .HasDatabaseName("ux_users_member_number");
+
+                    b.HasIndex("Status", "Role")
+                        .HasDatabaseName("ix_users_status_role");
 
                     b.ToTable("users", (string)null);
                 });

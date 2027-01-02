@@ -18,6 +18,8 @@ public class SpartanGymDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        // Búsqueda y orden sin acentos
+        modelBuilder.HasPostgresExtension("unaccent");
         modelBuilder.ApplyConfigurationsFromAssembly(ConfigurationsAssembly);
     }
 }

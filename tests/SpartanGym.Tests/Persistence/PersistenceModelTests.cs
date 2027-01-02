@@ -97,6 +97,7 @@ public class PersistenceModelTests
         using var context = RealContext();
 
         var indexes = UserType(context).GetIndexes()
+            .Where(i => i.IsUnique)
             .Select(i => (Name: i.GetDatabaseName(), Column: i.Properties.Single().Name, i.IsUnique, Filter: i.GetFilter()))
             .OrderBy(i => i.Name, StringComparer.Ordinal)
             .ToList();
@@ -109,6 +110,27 @@ public class PersistenceModelTests
                 ("ux_users_member_number", nameof(UserEntity.MemberNumber), true, (string?)null)
             ],
             indexes!);
+    }
+
+    [Fact]
+    public void Usuario_IndicePorEstadoYRol()
+    {
+        using var context = RealContext();
+
+        var index = Assert.Single(UserType(context).GetIndexes(), i => !i.IsUnique);
+
+        Assert.Equal("ix_users_status_role", index.GetDatabaseName());
+        Assert.Equal([nameof(UserEntity.Status), nameof(UserEntity.Role)], index.Properties.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void Modelo_DeclaraLaExtensionUnaccent()
+    {
+        using var context = RealContext();
+
+        var extensions = context.GetService<IDesignTimeModel>().Model.GetPostgresExtensions();
+
+        Assert.Equal("unaccent", Assert.Single(extensions).Name);
     }
 
     [Fact]

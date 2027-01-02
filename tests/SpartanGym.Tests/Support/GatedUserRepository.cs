@@ -1,4 +1,6 @@
+using SpartanGym.Domain.Common;
 using SpartanGym.Domain.Entities;
+using SpartanGym.Domain.Enums;
 using SpartanGym.Domain.Repositories;
 
 namespace SpartanGym.Tests.Support;
@@ -50,4 +52,14 @@ public sealed class GatedUserRepository(IUserRepository inner, Func<Gate?> email
 
     public Task AddAsync(UserEntity user, CancellationToken cancellationToken = default) =>
         inner.AddAsync(user, cancellationToken);
+
+    public Task<(IReadOnlyList<UserEntity> Items, int TotalCount)> SearchAsync(
+        UserSearchCriteria criteria, PageRequest page, CancellationToken cancellationToken = default) =>
+        inner.SearchAsync(criteria, page, cancellationToken);
+
+    public Task<UserEntity?> GetByIdReadOnlyAsync(Guid id, CancellationToken cancellationToken = default) =>
+        inner.GetByIdReadOnlyAsync(id, cancellationToken);
+
+    public Task<int> CountByStatusAsync(UserStatus status, CancellationToken cancellationToken = default) =>
+        inner.CountByStatusAsync(status, cancellationToken);
 }

@@ -1,4 +1,5 @@
 using System.Reflection;
+using SpartanGym.Application.Common.Pagination;
 using SpartanGym.Domain.Exceptions;
 using SpartanGym.Domain.Repositories;
 
@@ -47,6 +48,18 @@ public class LayerDependencyTests
         var referenced = ReferencedNames(typeof(SpartanGym.Application.DependencyInjection).Assembly);
 
         Assert.DoesNotContain(referenced, n => n.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal));
+    }
+
+    // Sin su validator, un listado aceptaría cualquier page_size
+    [Fact]
+    public void TodoListadoPaginado_TieneSuValidator()
+    {
+        var types = typeof(PagedQuery).Assembly.GetTypes().Where(t => !t.IsAbstract).ToList();
+        var queries = types.Where(t => t.IsSubclassOf(typeof(PagedQuery))).ToList();
+
+        Assert.NotEmpty(queries);
+        Assert.All(queries, query =>
+            Assert.Contains(types, t => t.IsSubclassOf(typeof(PagedQueryValidator<>).MakeGenericType(query))));
     }
 
     [Fact]

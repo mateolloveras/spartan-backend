@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using SpartanGym.Domain.Repositories;
 using SpartanGym.Infrastructure.Persistence;
 using SpartanGym.Infrastructure.Persistence.Repositories;
@@ -13,6 +14,7 @@ public sealed class PostgresWebApplicationFactory(string connectionString) : Jwt
 {
     public Gate? EmailGate { get; set; }
     public Gate? DniGate { get; set; }
+    public CapturingLoggerProvider? Logs { get; init; }
 
     public HttpClient CreateVerifiedClient()
     {
@@ -33,10 +35,16 @@ public sealed class PostgresWebApplicationFactory(string connectionString) : Jwt
         base.ConfigureWebHost(builder);
         builder.UseSetting("ConnectionStrings:Default", connectionString);
 
-        builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Scoped<IUserRepository>(
-            provider => new GatedUserRepository(
-                new UserRepository(provider.GetRequiredService<SpartanGymDbContext>()),
-                () => EmailGate,
-                () => DniGate))));
+        builder.ConfigureTestServices(services =>
+        {
+            services.Replace(ServiceDescriptor.Scoped<IUserRepository>(
+                provider => new GatedUserRepository(
+                    new UserRepository(provider.GetRequiredService<SpartanGymDbContext>()),
+                    () => EmailGate,
+                    () => DniGate)));
+
+            if (Logs is not null)
+                services.AddSingleton<ILoggerProvider>(Logs);
+        });
     }
 }

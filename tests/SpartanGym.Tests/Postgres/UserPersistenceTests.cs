@@ -49,7 +49,10 @@ public class UserPersistenceTests(PostgresFixture fixture) : IAsyncLifetime
 
         var applied = await context.Database.GetAppliedMigrationsAsync();
 
-        Assert.EndsWith("_InitialCreate", Assert.Single(applied));
+        Assert.Collection(
+            applied,
+            migration => Assert.EndsWith("_InitialCreate", migration),
+            migration => Assert.EndsWith("_AddUserListing", migration));
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
         Assert.StartsWith(PostgresFixture.DatabasePrefix, await ScalarAsync<string>("SELECT current_database()"));
     }
