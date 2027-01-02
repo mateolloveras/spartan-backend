@@ -1,5 +1,10 @@
 # Changelog — SpartanGym Backend
 
+## [2027-01-02] — T-008 Documentación al día
+
+### Cambiado
+- `CLAUDE.md` y `docs/setup.md` describen la solución actual: cuatro capas, CQRS, PostgreSQL y Keycloak.
+
 ## [2026-12-28] — T-006 Keycloak en el backend: JWT, roles y CORS
 
 ### Agregado

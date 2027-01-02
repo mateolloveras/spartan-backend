@@ -39,7 +39,7 @@ Presentation ← (composition root)
 
 **Presentation (`SpartanGym.Presentation`)**
 - ASP.NET Core Web API.
-- Controllers y Minimal APIs.
+- Controllers.
 - Middleware global: `DomainExceptionHandler`, `ProblemDetailsDefaults`.
 - Convenciones JSON y serialización.
 - OpenAPI setup.
@@ -91,7 +91,7 @@ Excepciones capturadas
 spartan-backend/
 ├── .env.example                ← plantilla de .env (T-002); el .env real NO se versiona
 ├── .gitignore                   ← actualizado: +TestResults/, *.coverage (T-001); +.env (T-002)
-├── CLAUDE.md                    ← desactualizado (describe monolito viejo)
+├── CLAUDE.md                    ← contexto para Claude
 ├── Directory.Build.props        ← centralización de propiedades (TFM, nullable)
 ├── Directory.Packages.props     ← versiones de todos los NuGet
 ├── SpartanGym.sln              ← solución con 5 proyectos
@@ -118,10 +118,17 @@ spartan-backend/
 │   ├── SpartanGym.Application/
 │   │   ├── SpartanGym.Application.csproj
 │   │   ├── DependencyInjection.cs
-│   │   └── Common/
-│   │       ├── Behaviors/
-│   │       │   └── ValidationBehavior.cs
-│   │       └── PagedResult.cs
+│   │   ├── Common/
+│   │   │   ├── Behaviors/
+│   │   │   │   └── ValidationBehavior.cs
+│   │   │   ├── Security/       ← T-006
+│   │   │   │   └── AppRoles.cs
+│   │   │   └── PagedResult.cs
+│   │   └── Features/
+│   │       └── Auth/
+│   │           └── Queries/
+│   │               └── WhoAmI/ ← T-006
+│   │                   └── WhoAmIQuery.cs
 │   ├── SpartanGym.Infrastructure/
 │   │   ├── SpartanGym.Infrastructure.csproj
 │   │   ├── DependencyInjection.cs
@@ -414,12 +421,12 @@ Sin token, o con el ID token, responde 401. Con el token de `client@` responde `
 
 ### Validators y Handlers
 
-- **Ubicación:** `Application/Features/{ModuleName}/{CommandOrQueryName}Validator.cs` y `.Handler.cs`.
-- **FluentValidation:** Cada Command y Query tiene su propio `Validator<TRequest>` en `Application`.
+- **Ubicación:** `Application/Features/<Modulo>/Commands|Queries/<Nombre>/`. El Command o Query, su response y su Handler van en `<Nombre>Command.cs` o `<Nombre>Query.cs`; el Validator, en un archivo aparte de la misma carpeta (`<Nombre>CommandValidator.cs`).
+- **FluentValidation:** Cada Command o Query que recibe datos tiene su propio validator en `Application`.
 - **MediatR:** Cada operación tiene su `IRequestHandler<TRequest, TResponse>` que la implementa.
 - **Ejemplo:**
   ```csharp
-  namespace SpartanGym.Application.Features.Users;
+  namespace SpartanGym.Application.Features.Users.Commands.CreateUser;
   
   public record CreateUserCommand(string UserName, string Email) : IRequest<UserResponse>;
   
@@ -447,7 +454,7 @@ Sin token, o con el ID token, responde 401. Con el token de `client@` responde `
 
 ### DTOs de Response
 
-- **Sin `Id`:** respuestas que retorna el backend **nunca incluyen el Id** (según el workspace). Excepto en listados paginados, donde va en `items`.
+- **Sin `Id`:** las respuestas del backend no incluyen el `id`, salvo donde se pida. Vale también para los `items` de los listados paginados.
   ```csharp
   public record UserResponse(string UserName, string Email);
   // NOT: public record UserResponse(Guid Id, string UserName, ...);
@@ -537,22 +544,3 @@ Central Package Management (`Directory.Packages.props`) centraliza todas las ver
 - **T-006 (implementado):** Keycloak en el backend (JWT Bearer, roles `Client`/`Employee`/`Admin`, `GET /auth/whoami`, CORS por configuración).
 - **T-007 (front):** login contra Keycloak y guards en el front, consumen `GET /auth/whoami` y el contrato de `contracts/auth.md`.
 - **Módulos de negocio:** Identidad, Membresías, Horarios, Entrenamiento, Asistencia, Dashboards (cada uno con Commands/Queries, Validators, Handlers, Controllers).
-
----
-
-## Notas sobre el código anterior
-
-El CLAUDE.md del repositorio (`spartan-backend/CLAUDE.md`) describe el monolito anterior de un solo proyecto. Está **desactualizado** desde T-001:
-
-| Sección | Antes (monolito) | Ahora (T-001) | Cambio |
-|---|---|---|---|
-| Proyectos | `SpartanBackend.csproj` (uno) | 4 capas + tests | Reescrito |
-| Namespace | `SpartanBackend` | `SpartanGym.*` | Renombrado |
-| Autenticación | JWT propio + BCrypt | (vacío hasta T-006) | Eliminado |
-| ORM | EF + Npgsql + AppDbContext | (vacío hasta T-002) | Replanificado |
-| Documentación | Scalar | OpenAPI (`/openapi/v1.json`) | Migrado |
-| Manejo de errores | No hay centralizado | `DomainExceptionHandler` | Nuevo |
-
-El CLAUDE.md original quedaría desfasado y debe ser reescrito por el equipo o la herramienta de documentación según las convenciones nuevas. **No se reescribió en T-001** porque lo aclaraba la spec: `documenter` lo evalúa al documentar.
-
-**Sigue desactualizado tras T-002.** Sus secciones de base de datos (`AppDbContext`, `Infrastructure/Entities/`, migraciones con `dotnet ef`, `appsettings.json` con la contraseña y "Connection string ya configurada") ya no reflejan el repo. Pendiente de reescritura por el equipo.
