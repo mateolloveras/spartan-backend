@@ -8,6 +8,8 @@ public static class UserApi
 {
     public const string Sync = "/api/users/me/sync";
     public const string Me = "/api/users/me";
+    public const string Users = "/api/users";
+    public const string Summary = "/api/users/summary";
 
     public static Task<HttpResponseMessage> SendAsync(
         this HttpClient client, HttpMethod method, string url, string? token, object? body = null)

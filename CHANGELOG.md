@@ -1,5 +1,19 @@
 # Changelog — SpartanGym Backend
 
+## [2027-01-02] — T-013 Listado de usuarios
+
+### Agregado
+- El admin ve el listado de usuarios, de 20 por página (hasta 100), con búsqueda por nombre, apellido, correo o número de socio, sin distinguir mayúsculas ni acentos.
+- El listado se puede filtrar por rol y por estado, y los filtros se combinan con la búsqueda.
+- El admin puede abrir la ficha de un usuario, con su DNI y teléfono.
+- El admin ve cuántas altas quedan pendientes de aprobación.
+- Los usuarios aparecen en el listado desde su primera sincronización (`POST /api/users/me/sync`).
+
+### Cambiado
+- Un parámetro inválido en el listado responde 400 con el detalle por campo. No se corrige en silencio.
+- El listado ordena por apellido, nombre y número de socio.
+- La base tiene un índice por rol y estado, y la extensión `unaccent`. Hay que aplicar la migración `AddUserListing` a mano (`docs/setup.md`).
+
 ## [2027-01-02] — T-012 Entidad User y sincronización de la sesión
 
 ### Agregado

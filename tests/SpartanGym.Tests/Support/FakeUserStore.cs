@@ -1,4 +1,6 @@
+using SpartanGym.Domain.Common;
 using SpartanGym.Domain.Entities;
+using SpartanGym.Domain.Enums;
 using SpartanGym.Domain.Repositories;
 
 namespace SpartanGym.Tests.Support;
@@ -14,6 +16,12 @@ public sealed class FakeUserStore : IUserRepository, IUnitOfWork
 
     public int SaveCount { get; private set; }
 
+    public UserSearchCriteria? LastCriteria { get; private set; }
+
+    public PageRequest? LastPage { get; private set; }
+
+    public int SearchCount { get; private set; }
+
     // Se ejecuta antes de guardar; puede lanzar para simular un choque de índice único
     public Action<FakeUserStore>? BeforeSave { get; set; }
 
@@ -23,6 +31,9 @@ public sealed class FakeUserStore : IUserRepository, IUnitOfWork
         _pending.Clear();
         _lastMemberNumber = 0;
         SaveCount = 0;
+        SearchCount = 0;
+        LastCriteria = null;
+        LastPage = null;
         BeforeSave = null;
     }
 
@@ -50,6 +61,27 @@ public sealed class FakeUserStore : IUserRepository, IUnitOfWork
         _pending.Add(user);
         return Task.CompletedTask;
     }
+
+    // No emula filtros ni orden: eso solo se prueba contra PostgreSQL
+    public Task<(IReadOnlyList<UserEntity> Items, int TotalCount)> SearchAsync(
+        UserSearchCriteria criteria, PageRequest page, CancellationToken cancellationToken = default)
+    {
+        SearchCount++;
+        LastCriteria = criteria;
+        LastPage = page;
+
+        IReadOnlyList<UserEntity> items = page.Offset >= _users.Count
+            ? []
+            : _users.Skip((int)page.Offset).Take(page.Size).ToList();
+
+        return Task.FromResult((items, _users.Count));
+    }
+
+    public Task<UserEntity?> GetByIdReadOnlyAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_users.SingleOrDefault(u => u.Id == id));
+
+    public Task<int> CountByStatusAsync(UserStatus status, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_users.Count(u => u.Status == status));
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

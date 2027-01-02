@@ -206,11 +206,13 @@ Sin warnings ni errores.
 dotnet test SpartanGym.sln
 ```
 
-Sin PostgreSQL deberían pasar 203 tests y quedar 14 omitidos (los de PostgreSQL). Ninguno requiere Keycloak levantado: los tests de JWT firman tokens localmente.
+Sin PostgreSQL deberían pasar 315 tests y quedar 25 omitidos (los de PostgreSQL). Ninguno requiere Keycloak levantado: los tests de JWT firman tokens localmente.
+
+Con PostgreSQL y `SPARTAN_TEST_DB_REQUIRED=1` (ver abajo), deberían pasar 340 tests y no quedar ninguno omitido.
 
 ### Tests con PostgreSQL
 
-Los tests de `Postgres/` (persistencia y concurrencia de `users`) corren contra un PostgreSQL real. Se habilitan con variables de entorno:
+Los tests de `Postgres/` (persistencia, concurrencia y listado de `users`, con búsqueda sin acentos y orden) corren contra un PostgreSQL real. Se habilitan con variables de entorno:
 
 - `SPARTAN_TEST_DB`: cadena de conexión al **servidor**, sin `Database`. El test crea una base `spartan_test_<guid>`, aplica las migraciones y la borra al terminar con `DROP DATABASE … WITH (FORCE)`. Nunca usa ni borra `spartan_db`. El usuario necesita permiso para crear bases.
 - `SPARTAN_TEST_DB_REQUIRED=1`: los tests no se omiten. Si falta `SPARTAN_TEST_DB`, fallan.
@@ -251,6 +253,10 @@ curl -s http://localhost:5000/api/openapi/v1.json | jq . | head -20
 ```
 
 ---
+
+### Nivel de log de requests (T-013)
+
+`appsettings.json` fija `Microsoft.AspNetCore.Hosting.Diagnostics` en `Warning`. Esa categoría es el log de requests de ASP.NET. En `Information` escribe la URL completa, con la query string. En `/users` la query trae `search`, que puede ser un correo u otro dato personal, y no debe quedar en los logs. Con `Warning`, las peticiones normales no se registran. Los errores del framework siguen saliendo. No bajar el nivel sin revisar esto.
 
 ## Base de datos (PostgreSQL)
 
@@ -319,6 +325,17 @@ La app **no** aplica la migración al arrancar. Hay que aplicarla a mano, una ve
 
 ```bash
 dotnet tool restore
+dotnet ef database update --project src/SpartanGym.Infrastructure --startup-project src/SpartanGym.Presentation
+```
+
+Desde T-013 hay una segunda migración, `20270102160302_AddUserListing`, en la misma carpeta. Hace dos cosas:
+
+- Habilita la extensión `unaccent` de PostgreSQL (`CREATE EXTENSION IF NOT EXISTS unaccent`). Sirve para buscar y ordenar sin acentos. **El usuario de la base necesita permiso `CREATE` sobre esa base** para instalarla. Si no lo tiene, la migración falla.
+- Crea el índice `ix_users_status_role` sobre `(status, role)`. No cambia columnas.
+
+El mismo comando aplica ambas migraciones si la base todavía no tiene `InitialCreate`:
+
+```bash
 dotnet ef database update --project src/SpartanGym.Infrastructure --startup-project src/SpartanGym.Presentation
 ```
 

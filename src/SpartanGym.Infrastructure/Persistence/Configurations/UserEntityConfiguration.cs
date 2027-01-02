@@ -12,6 +12,7 @@ public class UserEntityConfiguration : IEntityTypeConfiguration<UserEntity>
     public const string MemberNumberIndex = "ux_users_member_number";
     public const string EmailIndex = "ux_users_email";
     public const string DniIndex = "ux_users_dni";
+    public const string StatusRoleIndex = "ix_users_status_role";
 
     private const int EnumMaxLength = 20;
 
@@ -43,5 +44,8 @@ public class UserEntityConfiguration : IEntityTypeConfiguration<UserEntity>
         builder.HasIndex(x => x.MemberNumber).IsUnique().HasDatabaseName(MemberNumberIndex);
         builder.HasIndex(x => x.Email).IsUnique().HasDatabaseName(EmailIndex);
         builder.HasIndex(x => x.Dni).IsUnique().HasDatabaseName(DniIndex);
+
+        // status primero: las altas pendientes filtran solo por estado
+        builder.HasIndex(x => new { x.Status, x.Role }).HasDatabaseName(StatusRoleIndex);
     }
 }

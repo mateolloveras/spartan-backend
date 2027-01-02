@@ -1,4 +1,6 @@
+using SpartanGym.Domain.Common;
 using SpartanGym.Domain.Entities;
+using SpartanGym.Domain.Enums;
 
 namespace SpartanGym.Domain.Repositories;
 
@@ -14,4 +16,12 @@ public interface IUserRepository
     Task<bool> IsDniTakenAsync(string dni, Guid exceptUserId, CancellationToken cancellationToken = default);
 
     Task AddAsync(UserEntity user, CancellationToken cancellationToken = default);
+
+    // Sin seguimiento. Orden: apellido, nombre y número de socio, sin mayúsculas ni acentos
+    Task<(IReadOnlyList<UserEntity> Items, int TotalCount)> SearchAsync(
+        UserSearchCriteria criteria, PageRequest page, CancellationToken cancellationToken = default);
+
+    Task<UserEntity?> GetByIdReadOnlyAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<int> CountByStatusAsync(UserStatus status, CancellationToken cancellationToken = default);
 }
