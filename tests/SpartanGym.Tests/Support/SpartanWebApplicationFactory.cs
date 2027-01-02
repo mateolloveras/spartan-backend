@@ -12,6 +12,8 @@ public class SpartanWebApplicationFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        // Ningún test debe alcanzar spartan_db por user-secrets
+        builder.UseSetting("ConnectionStrings:Default", "Host=127.0.0.1;Port=1;Database=test");
         // https: algunos tests levantan la app en Production
         builder.UseSetting("Keycloak:Authority", "https://keycloak.test/realms/spartan-gym");
 

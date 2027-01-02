@@ -8,6 +8,7 @@ public static class AuthorizationPolicies
     public const string Client = "Client";
     public const string Employee = "Employee";
     public const string Admin = "Admin";
+    public const string Staff = "Staff";
 
     public static IServiceCollection AddAppAuthorization(this IServiceCollection services)
     {
@@ -16,6 +17,7 @@ public static class AuthorizationPolicies
             options.AddPolicy(Client, policy => policy.RequireRole(AppRoles.Client));
             options.AddPolicy(Employee, policy => policy.RequireRole(AppRoles.Employee));
             options.AddPolicy(Admin, policy => policy.RequireRole(AppRoles.Admin));
+            options.AddPolicy(Staff, policy => policy.RequireRole(AppRoles.Employee, AppRoles.Admin));
 
             // Todo endpoint exige autenticación; las rutas inexistentes pasan para seguir dando 404
             options.FallbackPolicy = new AuthorizationPolicyBuilder()

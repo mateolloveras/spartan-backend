@@ -93,6 +93,13 @@ public class ProbeController : ControllerBase
         return Ok();
     }
 
+    [HttpGet("policy/staff")]
+    [Authorize(Policy = AuthorizationPolicies.Staff)]
+    public IActionResult StaffPolicy()
+    {
+        return Ok();
+    }
+
     [HttpGet("policy/admin")]
     [Authorize(Policy = AuthorizationPolicies.Admin)]
     public IActionResult AdminPolicy()

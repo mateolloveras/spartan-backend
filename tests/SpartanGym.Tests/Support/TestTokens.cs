@@ -17,6 +17,27 @@ public static class TestTokens
     public static string WithRoles(params string[] roles) =>
         Create(realmAccess: JsonSerializer.Serialize(new { roles }));
 
+    // Cada claim null se omite del token
+    public static string ForUser(
+        string? sub, string? email, string? givenName, string? familyName, params string[] roles)
+    {
+        var claims = new Dictionary<string, object>();
+
+        if (sub is not null)
+            claims["sub"] = sub;
+        if (email is not null)
+            claims["email"] = email;
+        if (givenName is not null)
+            claims["given_name"] = givenName;
+        if (familyName is not null)
+            claims["family_name"] = familyName;
+
+        return Create(
+            realmAccess: JsonSerializer.Serialize(new { roles }),
+            extraClaims: claims,
+            includeSubject: false);
+    }
+
     // realmAccess es JSON crudo; null omite el claim
     public static string Create(
         string? realmAccess = null,
@@ -24,12 +45,13 @@ public static class TestTokens
         string audience = Audience,
         DateTime? expires = null,
         SecurityKey? key = null,
-        IDictionary<string, object>? extraClaims = null)
+        IDictionary<string, object>? extraClaims = null,
+        bool includeSubject = true)
     {
-        var claims = new Dictionary<string, object>(extraClaims ?? new Dictionary<string, object>())
-        {
-            ["sub"] = Guid.NewGuid().ToString()
-        };
+        var claims = new Dictionary<string, object>(extraClaims ?? new Dictionary<string, object>());
+
+        if (includeSubject)
+            claims.TryAdd("sub", Guid.NewGuid().ToString());
 
         if (realmAccess is not null)
             claims["realm_access"] = JsonSerializer.Deserialize<JsonElement>(realmAccess);

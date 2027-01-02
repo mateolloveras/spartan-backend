@@ -1,5 +1,21 @@
 # Changelog — SpartanGym Backend
 
+## [2027-01-02] — T-012 Entidad User y sincronización de la sesión
+
+### Agregado
+- Cada persona que entra con Keycloak queda registrada en la base, con un número de socio que no cambia.
+- `POST /api/users/me/sync`: crea o actualiza la ficha con los datos del token. Responde la ficha.
+- `GET /api/users/me`: devuelve la ficha guardada (404 si todavía no se sincronizó).
+- `PUT /api/users/me`: permite cargar, corregir o borrar el DNI y el teléfono.
+- Los usuarios sin rol quedan como clientes pendientes de aprobación. Asignarles un rol en Keycloak los activa al sincronizar.
+- Política `Staff` para los módulos: admite empleados y administradores.
+
+### Cambiado
+- Keycloak manda sobre rol, nombre, apellido y correo: se copian desde el token al sincronizar.
+- Un correo que ya pertenece a otra cuenta da 409. Las cuentas no se unen por correo.
+- Un usuario inactivo no se reactiva al sincronizar y no puede modificar sus datos.
+- La base tiene su primera tabla (`users`). Hay que aplicar la migración `InitialCreate` a mano (`docs/setup.md`).
+
 ## [2027-01-02] — T-009 Tema de Keycloak con el diseño del login
 
 ### Agregado

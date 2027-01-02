@@ -42,6 +42,14 @@ public class LayerDependencyTests
     }
 
     [Fact]
+    public void Application_NoReferenciaAspNetCore()
+    {
+        var referenced = ReferencedNames(typeof(SpartanGym.Application.DependencyInjection).Assembly);
+
+        Assert.DoesNotContain(referenced, n => n.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void IUnitOfWork_VivaEnDomain()
     {
         Assert.Equal(typeof(DomainException).Assembly, typeof(IUnitOfWork).Assembly);

@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SpartanGym.Application.Common.Behaviors;
 
 namespace SpartanGym.Application;
@@ -16,6 +17,8 @@ public static class DependencyInjection
             cfg.RegisterServicesFromAssembly(assembly);
             cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
         });
+
+        services.TryAddSingleton(TimeProvider.System);
 
         return services;
     }

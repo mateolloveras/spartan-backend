@@ -3,7 +3,7 @@
 ## Proyecto
 API REST del sistema de gestión de gimnasio **Molon Labe**. La consume el frontend Angular del repo hermano `spartan-frontend`.
 
-Implementado hasta ahora: solución base, persistencia base y autenticación con Keycloak. No hay módulos de negocio, entidades, repositorios ni migraciones.
+Implementado hasta ahora: solución base, persistencia base, autenticación con Keycloak y el usuario (`User`, T-012: sincronización de la sesión, ficha y datos de contacto). Primera entidad, primer repositorio y primera migración (`InitialCreate`, tabla `users`).
 
 ## Stack
 - .NET 10 (ASP.NET Core Web API), solución `SpartanGym.sln`, namespace `SpartanGym.*`.
@@ -17,14 +17,14 @@ Clean Architecture: cuatro proyectos en `src/` más `tests/SpartanGym.Tests`.
 
 | Proyecto | Contiene | Referencia a |
 |---|---|---|
-| `SpartanGym.Domain` | excepciones de dominio, `IUnitOfWork` (en `Repositories/`) | nadie |
-| `SpartanGym.Application` | Commands, Queries, `ValidationBehavior`, `PagedResult<T>`, `AppRoles` | Domain |
-| `SpartanGym.Infrastructure` | `SpartanGymDbContext`, `UnitOfWork` | Application, Domain |
+| `SpartanGym.Domain` | `BaseEntity`, entidades (`Entities/`), enums, excepciones de dominio, interfaces de repositorio y `IUnitOfWork` (en `Repositories/`) | nadie |
+| `SpartanGym.Application` | Commands, Queries, `ValidationBehavior`, `PagedResult<T>`, `AppRoles`, `ICurrentUser` (`Abstractions/`) | Domain |
+| `SpartanGym.Infrastructure` | `SpartanGymDbContext`, `UnitOfWork`, repositorios, configuraciones EF, migraciones | Application, Domain |
 | `SpartanGym.Presentation` | controllers, autenticación, errores, JSON, `Program.cs` | Application, Infrastructure, Domain |
 
-Cada operación va en `Application/Features/<Modulo>/Commands|Queries/<Nombre>/`. La única que existe es `Features/Auth/Queries/WhoAmI/`.
+Cada operación va en `Application/Features/<Modulo>/Commands|Queries/<Nombre>/`. Existen `Features/Auth/Queries/WhoAmI/` y `Features/Users/`.
 
-Endpoints existentes: `GET /api/health` (público) y `GET /api/auth/whoami`. El prefijo `/api` lo pone `UsePathBase`. OpenAPI se expone solo en Development, en `/api/openapi/v1.json`, sin visor.
+Endpoints existentes: `GET /api/health` (público), `GET /api/auth/whoami`, `POST /api/users/me/sync`, `GET /api/users/me` y `PUT /api/users/me`. Contrato de usuarios: `docs/contracts/users.md`. El prefijo `/api` lo pone `UsePathBase`. OpenAPI se expone solo en Development, en `/api/openapi/v1.json`, sin visor.
 
 ## Cómo levantar
 1. `cp .env.example .env` y completar las contraseñas (`.env` lo usa `docker compose` y no se versiona).
@@ -47,8 +47,22 @@ dotnet test SpartanGym.sln
 
 Configuración: `ConnectionStrings:Default` (sin contraseña en `appsettings.json`), `Keycloak:Authority`, `Keycloak:Audience` y `Cors:AllowedOrigins`. Detalle y problemas frecuentes en [`docs/setup.md`](docs/setup.md).
 
+## Comandos de base
+```bash
+dotnet tool restore                                   # dotnet-ef 10.0.9 (.config/dotnet-tools.json)
+dotnet ef migrations add <Nombre> --project src/SpartanGym.Infrastructure --startup-project src/SpartanGym.Presentation --output-dir Persistence/Migrations
+dotnet ef database update --project src/SpartanGym.Infrastructure --startup-project src/SpartanGym.Presentation   # manual; la app no migra al arrancar
+```
+Tests con PostgreSQL: `SPARTAN_TEST_DB` (cadena al servidor; crea y borra `spartan_test_<guid>`) y `SPARTAN_TEST_DB_REQUIRED=1`. Sin variables se omiten. Detalle en `docs/setup.md`.
+
 ## Convenciones
 - `Handler -> IRepository -> Repository`, sin capa de servicios intermedia. La interfaz va en Domain y la implementación en Infrastructure.
+- Entidades `XxxEntity : BaseEntity`, sin `DbSet`: se usan con `context.Set<T>()`. Reciben `now` como parámetro (`TimeProvider` inyectado). Las reglas de negocio van en la entidad.
+- Repositorios: `GetBy…Async` con seguimiento, `…ReadOnlyAsync` sin seguimiento. No se usa `Update()` sobre entidades ya seguidas.
+- Índices únicos con nombre `ux_<tabla>_<columnas>`. Cada índice nuevo necesita su entrada en `UniqueConstraintMessages` (si no, la violación da 500). `UnitOfWork` traduce el 23505 a `DomainException`.
+- Correlativos: columna identity (`UseIdentityAlwaysColumn`). Pueden tener huecos.
+- Enums en base y JSON como snake_case (`SnakeCaseEnumConverter`).
+- Concurrencia: el handler captura `DomainException` solo cuando puede resolverla releyendo; nunca vuelve a guardar.
 - `IUnitOfWork.SaveChangesAsync` una sola vez, al final del Handler.
 - Errores de negocio con domain exceptions, nunca `Result<T>`. FluentValidation valida el formato; las reglas de negocio van en el dominio o en el Handler.
 - Controllers sin lógica: solo delegan en MediatR.
@@ -64,7 +78,9 @@ Los errores salen como `ProblemDetails` (`DomainExceptionHandler`): FluentValida
 - Realm `spartan-gym` (`keycloak/spartan-gym-realm.json`), client del front `spartan-gym-web`, audiencia `spartan-gym-api`.
 - La pantalla de ingreso es el tema `molon-labe` (`keycloak/themes/molon-labe/`), con colores solo en `tokens.css`. Cómo aplicarlo y cambiarlo: `docs/setup.md`, "Tema de login".
 - Los roles `client`, `employee` y `admin` salen de `realm_access.roles` y pasan a `ClaimTypes.Role`.
-- Políticas `Client`, `Employee` y `Admin` (`AuthorizationPolicies`), sin jerarquía.
+- Políticas `Client`, `Employee` y `Admin` (`AuthorizationPolicies`), sin jerarquía. Política `Staff`: `employee` o `admin`.
+- Claims que lee el backend: `sub`, `email`, `given_name`, `family_name`, más los roles. Sin `sub`, 401.
+- Usuario actual: `ICurrentUser` (Application, basado en `sub`) y `users.GetCurrentAsync(currentUser, ct)`. Ningún handler lee `HttpContext`.
 - Fallback policy: todo endpoint exige token, salvo health y OpenAPI.
 - La API todavía no llama a la API de Keycloak. Cuando se agregue la gestión de usuarios, `AuthApiService` será el único punto de contacto.
 

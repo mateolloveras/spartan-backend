@@ -15,6 +15,8 @@ public class JwtWebApplicationFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        // Ningún test debe alcanzar spartan_db por user-secrets
+        builder.UseSetting("ConnectionStrings:Default", "Host=127.0.0.1;Port=1;Database=test");
         builder.UseSetting("Keycloak:Authority", TestTokens.Issuer);
         builder.UseSetting("Keycloak:Audience", TestTokens.Audience);
 

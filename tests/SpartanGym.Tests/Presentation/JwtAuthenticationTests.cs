@@ -185,6 +185,7 @@ public class JwtAuthenticationTests : IClassFixture<JwtWebApplicationFactory>
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Keycloak:Authority", "http://127.0.0.1:1/realms/spartan-gym");
+            builder.UseSetting("ConnectionStrings:Default", "Host=127.0.0.1;Port=1;Database=test");
         });
         var client = factory.CreateClient();
 

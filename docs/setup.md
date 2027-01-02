@@ -206,7 +206,26 @@ Sin warnings ni errores.
 dotnet test SpartanGym.sln
 ```
 
-Deberían pasar 89 tests (T-001, T-002 y T-006, unitarios e integración). Ninguno requiere PostgreSQL ni Keycloak levantados: los tests de JWT firman tokens localmente.
+Sin PostgreSQL deberían pasar 203 tests y quedar 14 omitidos (los de PostgreSQL). Ninguno requiere Keycloak levantado: los tests de JWT firman tokens localmente.
+
+### Tests con PostgreSQL
+
+Los tests de `Postgres/` (persistencia y concurrencia de `users`) corren contra un PostgreSQL real. Se habilitan con variables de entorno:
+
+- `SPARTAN_TEST_DB`: cadena de conexión al **servidor**, sin `Database`. El test crea una base `spartan_test_<guid>`, aplica las migraciones y la borra al terminar con `DROP DATABASE … WITH (FORCE)`. Nunca usa ni borra `spartan_db`. El usuario necesita permiso para crear bases.
+- `SPARTAN_TEST_DB_REQUIRED=1`: los tests no se omiten. Si falta `SPARTAN_TEST_DB`, fallan.
+
+Sin `SPARTAN_TEST_DB`, esos tests aparecen como omitidos y `dotnet test` no exige Docker.
+
+```powershell
+# PowerShell, desde spartan-backend (la contraseña sale de .env y no se imprime)
+$pw = (Get-Content .env | Where-Object { $_ -match '^POSTGRES_PASSWORD=' }) -replace '^POSTGRES_PASSWORD=', ''
+$env:SPARTAN_TEST_DB = "Host=localhost;Port=5432;Username=postgres;Password=$pw"
+$env:SPARTAN_TEST_DB_REQUIRED = "1"
+dotnet test SpartanGym.sln
+```
+
+Debe terminar con 0 omitidos y 0 fallidos. Después, no deben quedar bases `spartan_test_*`: `docker exec spartan-db psql -U postgres -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'spartan_test_%'"` no devuelve filas.
 
 ### Ejecutar la aplicación
 
@@ -271,7 +290,7 @@ Desde T-002 la API se conecta a PostgreSQL 17. El repo no contiene contraseñas:
 
 Si la cadena no está configurada, la app no arranca y muestra: "Falta la cadena de conexión 'ConnectionStrings:Default'...". Es un error de configuración de arranque, no una respuesta HTTP.
 
-No hay migraciones todavía: la app no crea ni modifica tablas al arrancar (no hay `Migrate()` ni `EnsureCreated()`). La base queda vacía hasta que llegue la primera entidad.
+La app no crea ni modifica tablas al arrancar (no hay `Migrate()` ni `EnsureCreated()`). Las tablas se crean con la migración, aplicada a mano (ver [Migraciones](#5-migración-inicial-initialcreate)).
 
 ### 3. Advertencias sobre el volumen `spartan_data`
 
@@ -291,6 +310,43 @@ Debe responder 200. Con la base caída la app arranca igual (EF abre la conexió
 > **Estado de verificación (T-002):** el arranque contra un PostgreSQL local real no se verificó todavía (Docker Desktop estaba apagado en la QA). Los tests de persistencia no requieren BD. Queda como verificación manual pendiente.
 
 > **Desde T-006:** `docker compose` exige también `KEYCLOAK_ADMIN_PASSWORD` en `.env`, incluso para levantar solo `db`. Ver [Keycloak](#keycloak-desarrollo-local).
+
+### 5. Migración inicial (`InitialCreate`)
+
+Desde T-012 hay una migración, `20270102154436_InitialCreate`, en `src/SpartanGym.Infrastructure/Persistence/Migrations/`. Crea la tabla `users` con sus cuatro índices únicos (`ux_users_keycloak_id`, `ux_users_member_number`, `ux_users_email` y `ux_users_dni`). `member_number` es una columna identity.
+
+La app **no** aplica la migración al arrancar. Hay que aplicarla a mano, una vez por base. Con la cadena de conexión ya configurada en user-secrets o en `ConnectionStrings__Default`:
+
+```bash
+dotnet tool restore
+dotnet ef database update --project src/SpartanGym.Infrastructure --startup-project src/SpartanGym.Presentation
+```
+
+Para revisar el SQL antes, sin tocar la base:
+
+```bash
+dotnet ef migrations script --project src/SpartanGym.Infrastructure --startup-project src/SpartanGym.Presentation
+```
+
+Para verificar que el modelo y la migración coinciden, sin cambios pendientes:
+
+```bash
+dotnet ef migrations has-pending-model-changes --project src/SpartanGym.Infrastructure --startup-project src/SpartanGym.Presentation
+```
+
+`dotnet tool restore` instala `dotnet-ef` 10.0.9 desde `.config/dotnet-tools.json` (herramienta local, sin instalarla global).
+
+### 6. Usuarios sincronizados y Keycloak recreado
+
+Los usuarios de `users` se identifican por `sub` de Keycloak, y el correo es único. Si se recrea el contenedor de Keycloak, el seed crea usuarios con `sub` nuevos y **los mismos correos**. Entonces `POST /api/users/me/sync` responde **409** ("Ese correo ya está registrado en otra cuenta. Pedile ayuda al administrador.") para cada usuario que ya estaba guardado. Es el comportamiento esperado: la API no une cuentas por correo.
+
+Para seguir en desarrollo, hay que vaciar la tabla. **Borra todos los usuarios de la base de desarrollo, con su número de socio y sus datos de contacto.** Lo decide una persona; no lo hace ningún script:
+
+```bash
+docker exec spartan-db psql -U postgres -d spartan_db -c "TRUNCATE users RESTART IDENTITY;"
+```
+
+Después, cada usuario vuelve a iniciar sesión y se sincroniza de nuevo. `RESTART IDENTITY` hace que los números de socio vuelvan a empezar en 1.
 
 ---
 
@@ -589,7 +645,10 @@ Sin token, o con el ID token, responde 401. Con el token de `client@` responde `
 | `xunit.runner.visualstudio` | 3.1.4 | Apache-2.0 | Test explorer |
 | `coverlet.collector` | 6.0.4 | MIT | Cobertura de tests |
 | `Microsoft.AspNetCore.Mvc.Testing` | 10.0.16 | MIT | Integration tests (subido en T-006) |
-| `Microsoft.EntityFrameworkCore` | 10.0.1 | MIT | ORM (T-002) |
+| `Microsoft.EntityFrameworkCore` | 10.0.9 | MIT | ORM (T-002; subido en T-012) |
+| `Microsoft.EntityFrameworkCore.Relational` | 10.0.9 | MIT | Referencia directa en Infrastructure (T-012). Evita que Infrastructure y tests resuelvan 10.0.1 (MSB3277) |
+| `Microsoft.EntityFrameworkCore.Design` | 10.0.9 | MIT | Solo Presentation, `PrivateAssets=all`. Lo exige `dotnet ef` (T-012) |
+| `dotnet-ef` (herramienta local) | 10.0.9 | MIT | Migraciones, en `.config/dotnet-tools.json` (T-012) |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | 10.0.0 | PostgreSQL License | Proveedor PostgreSQL para EF Core (T-002) |
 | `EFCore.NamingConventions` | 10.0.0 | MIT | Nombres snake_case en tablas y columnas (T-002) |
 | `Microsoft.Extensions.DependencyInjection.Abstractions` | 10.0.16 | MIT | Registro de servicios (T-002; subido en T-006 por NU1903) |
@@ -610,4 +669,5 @@ Central Package Management (`Directory.Packages.props`) centraliza todas las ver
 - **T-002 (implementado):** Persistencia base (`SpartanGymDbContext`, EF Core, Npgsql, `IUnitOfWork`). Repositorios genéricos y entidades quedan para los módulos.
 - **T-006 (implementado):** Keycloak en el backend (JWT Bearer, roles `Client`/`Employee`/`Admin`, `GET /auth/whoami`, CORS por configuración).
 - **T-007 (front):** login contra Keycloak y guards en el front, consumen `GET /auth/whoami` y el contrato de `contracts/auth.md`.
+- **T-012 (implementado):** Entidad `User`, sincronización de la sesión (`POST /api/users/me/sync`, `GET` y `PUT /api/users/me`), política `Staff`, migración `InitialCreate`. Contrato en `contracts/users.md`.
 - **Módulos de negocio:** Identidad, Membresías, Horarios, Entrenamiento, Asistencia, Dashboards (cada uno con Commands/Queries, Validators, Handlers, Controllers).
