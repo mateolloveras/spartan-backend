@@ -1,6 +1,14 @@
 {
   "realm": "spartan-gym",
   "enabled": true,
+  "displayName": "Molon Labe",
+  "loginTheme": "molon-labe",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["es"],
+  "defaultLocale": "es",
+  "rememberMe": true,
+  "ssoSessionIdleTimeoutRememberMe": 604800,
+  "ssoSessionMaxLifespanRememberMe": 2592000,
   "roles": {
     "realm": [
       { "name": "client" },
