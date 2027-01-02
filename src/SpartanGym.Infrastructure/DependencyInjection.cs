@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SpartanGym.Domain.Repositories;
 using SpartanGym.Infrastructure.Persistence;
+using SpartanGym.Infrastructure.Persistence.Repositories;
 
 namespace SpartanGym.Infrastructure;
 
@@ -17,6 +18,7 @@ public static class DependencyInjection
 
         services.AddDbContext<SpartanGymDbContext>(o => SpartanGymDbContextOptions.Configure(o, connectionString));
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IUserRepository, UserRepository>();
 
         return services;
     }

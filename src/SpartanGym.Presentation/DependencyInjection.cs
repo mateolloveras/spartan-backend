@@ -1,3 +1,4 @@
+using SpartanGym.Application.Abstractions;
 using SpartanGym.Presentation.Authentication;
 using SpartanGym.Presentation.Documentation;
 using SpartanGym.Presentation.Middleware;
@@ -33,6 +34,9 @@ public static class DependencyInjection
 
         services.AddKeycloakAuthentication(configuration, environment);
         services.AddAppAuthorization();
+
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentUser, HttpCurrentUser>();
 
         return services;
     }
