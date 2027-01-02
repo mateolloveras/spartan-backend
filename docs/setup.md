@@ -99,7 +99,8 @@ spartan-backend/
 ├── keycloak/                   ← T-006
 │   ├── spartan-gym-realm.json  ← realm versionado (se importa al arrancar)
 │   ├── seed-users.sh           ← crea un usuario de prueba por rol
-│   └── .gitattributes          ← fuerza LF en el script
+│   ├── themes/molon-labe/      ← tema de login (T-009)
+│   └── .gitattributes          ← fuerza LF en el script y el tema; marca binarios
 ├── docs/
 │   ├── setup.md                ← este archivo
 │   └── contracts/
@@ -337,6 +338,9 @@ Keycloak 26.8.4 corre en `docker-compose.yml` junto a PostgreSQL. El realm se im
 - Roles de realm `client`, `employee` y `admin`.
 - Client `spartan-gym-web` (público, sin secret): OpenID Connect, Standard flow, PKCE `S256`, redirect y web origins `http://localhost:4200`. Direct access grants desactivado.
 - Mapper de audiencia en el access token: agrega `spartan-gym-api` a `aud`.
+- Nombre visible "Molon Labe" y tema de login `molon-labe` (ver [Tema de login](#tema-de-login)).
+- Internacionalización activa con `es` como único idioma y por defecto.
+- "Permanecer en la guardia" (`rememberMe`): con la casilla marcada, la sesión dura como máximo 30 días (`ssoSessionMaxLifespanRememberMe` 2592000) y 7 sin uso (`ssoSessionIdleTimeoutRememberMe` 604800). Sin la casilla valen los valores por defecto de Keycloak.
 - Sin usuarios ni secretos en el JSON.
 
 ### Variables de `.env`
@@ -372,9 +376,72 @@ Consola de administración: `http://localhost:8080` (usuario `admin`, contraseñ
 ### Avisos
 
 - `docker compose` exige `KEYCLOAK_ADMIN_PASSWORD` y `POSTGRES_PASSWORD` aunque se levante un solo servicio. `docker compose up -d` levanta los dos servicios.
-- **Sin volumen:** los datos de Keycloak viven en el contenedor. Al recrearlo (`docker compose down` seguido de `up`, o borrar el contenedor) se pierden los usuarios: volver a correr el seed.
-- **Cambios en el realm:** el import no pisa un realm existente. Un cambio en `keycloak/spartan-gym-realm.json` exige recrear el contenedor de Keycloak (y volver a correr el seed).
+- **Sin volumen:** los datos de Keycloak viven en el contenedor. Al recrearlo (`docker compose down` seguido de `up`, borrar el contenedor, o `up -d` después de un cambio en `docker-compose.yml`) se pierden los usuarios: volver a correr el seed.
+- **Cambios en el realm:** el import no pisa un realm existente. Un cambio en `keycloak/spartan-gym-realm.json` exige recrear el contenedor de Keycloak (y volver a correr el seed). Para conservar el realm, ver [Tema de login](#tema-de-login).
 - El `iss` del token depende del host con el que se pidió: usar siempre `localhost:8080`, o la validación falla con 401.
+
+### Tema de login
+
+El ingreso usa el tema propio `molon-labe` (T-009), escrito a mano, sin build.
+
+```
+keycloak/themes/molon-labe/login/
+├── theme.properties        ← parent=base, estilos y clases de las pantallas heredadas
+├── template.ftl            ← plantilla común
+├── login.ftl               ← pantalla de ingreso
+├── messages/               ← textos en español
+└── resources/              ← css, js, fuentes (con sus licencias) e imágenes
+```
+
+- **Montaje:** `docker-compose.yml` monta la carpeta en `/opt/keycloak/themes/molon-labe`, solo lectura.
+- **Ver cambios:** `start-dev` no cachea temas. Si un cambio no se ve, `docker compose restart keycloak` (no borra datos ni reimporta).
+- **Colores y recursos:** los colores están solo en `resources/css/tokens.css`. Colores, fuentes, imágenes y favicon se copian de `spartan-frontend` y se sincronizan a mano.
+- **Versión de Keycloak:** al subirla, comparar `template.ftl` y `login.ftl` con los del tema `base`.
+- **Enlaces:** "¿Ritos olvidados?" y "Alistarse en el ejército" aparecen solo si el realm permite recuperar la contraseña o registrarse. Hoy ambas opciones están apagadas.
+
+#### Aplicarlo a un realm existente
+
+El import no modifica un realm ya creado. Hay dos caminos.
+
+**Recrear el contenedor (recomendado en local):**
+
+> **Atención:** se pierden todos los usuarios y los cambios hechos a mano en el realm.
+
+```bash
+docker compose up -d --force-recreate keycloak
+docker compose exec keycloak bash /opt/keycloak/seed/seed-users.sh   # en Git Bash, con MSYS_NO_PATHCONV=1
+```
+
+**Conservar el realm:** el tema igual tiene que estar en el servidor (montado o copiado). En un contenedor local creado antes de T-009:
+
+```bash
+docker cp ./keycloak/themes/molon-labe spartan-keycloak:/opt/keycloak/themes/
+docker restart spartan-keycloak
+```
+
+> Con el `docker-compose.yml` actual, el próximo `docker compose up -d` recrea un contenedor creado antes de T-009 y borra sus datos. Para conservarlo, levantarlo con `docker compose up -d --no-recreate`.
+
+Después, aplicar los valores a mano. Por consola, en **Realm settings**:
+
+| Pestaña | Valor |
+|---|---|
+| General | Display name: `Molon Labe` |
+| Themes | Login theme: `molon-labe` |
+| Localization | Internationalization activa, solo `es`, por defecto `es` |
+| Login | Remember me activo |
+| Sessions | SSO Session Idle Remember Me: 7 días. SSO Session Max Remember Me: 30 días |
+
+O por `kcadm`, dentro del contenedor (`docker compose exec keycloak bash`; así no hay problemas de comillas en PowerShell ni de rutas en Git Bash):
+
+```bash
+/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
+  --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" --config /tmp/kcadm.config
+/opt/keycloak/bin/kcadm.sh update realms/spartan-gym --config /tmp/kcadm.config \
+  -s loginTheme=molon-labe -s 'displayName=Molon Labe' -s internationalizationEnabled=true \
+  -s 'supportedLocales=["es"]' -s defaultLocale=es -s rememberMe=true \
+  -s ssoSessionIdleTimeoutRememberMe=604800 -s ssoSessionMaxLifespanRememberMe=2592000
+rm -f /tmp/kcadm.config
+```
 
 ### Probar `whoami` con un token real
 

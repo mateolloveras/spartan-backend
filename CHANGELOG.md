@@ -1,5 +1,16 @@
 # Changelog — SpartanGym Backend
 
+## [2027-01-02] — T-009 Tema de Keycloak con el diseño del login
+
+### Agregado
+- La pantalla de ingreso de Keycloak usa el diseño de Molon Labe, en español y sin recursos externos (tema `molon-labe` en `keycloak/themes/`).
+- Casilla "Permanecer en la guardia": mantiene la sesión hasta 30 días, o 7 sin uso.
+- Avisos en español dentro de la tarjeta: campos vacíos, credenciales incorrectas, cuenta desactivada y sesión vencida.
+
+### Cambiado
+- El realm se muestra como "Molon Labe" y su único idioma es español.
+- Un contenedor de Keycloak ya creado necesita recrearse, o aplicar los valores a mano, para ver el tema. Recrearlo borra sus usuarios (`docs/setup.md`, "Tema de login").
+
 ## [2027-01-02] — T-008 Documentación al día
 
 ### Cambiado

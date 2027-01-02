@@ -62,6 +62,7 @@ Los errores salen como `ProblemDetails` (`DomainExceptionHandler`): FluentValida
 ## Autenticación
 - Keycloak maneja toda la autenticación; la API no guarda contraseñas, solo valida el access token (`Authorization: Bearer`).
 - Realm `spartan-gym` (`keycloak/spartan-gym-realm.json`), client del front `spartan-gym-web`, audiencia `spartan-gym-api`.
+- La pantalla de ingreso es el tema `molon-labe` (`keycloak/themes/molon-labe/`), con colores solo en `tokens.css`. Cómo aplicarlo y cambiarlo: `docs/setup.md`, "Tema de login".
 - Los roles `client`, `employee` y `admin` salen de `realm_access.roles` y pasan a `ClaimTypes.Role`.
 - Políticas `Client`, `Employee` y `Admin` (`AuthorizationPolicies`), sin jerarquía.
 - Fallback policy: todo endpoint exige token, salvo health y OpenAPI.

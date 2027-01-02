@@ -1,1 +1,9 @@
 *.sh text eol=lf
+themes/**/*.ftl text eol=lf
+themes/**/*.properties text eol=lf
+themes/**/*.css text eol=lf
+themes/**/*.js text eol=lf
+themes/**/*.svg text eol=lf
+*.woff2 binary
+*.webp binary
+*.ico binary

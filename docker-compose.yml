@@ -27,6 +27,7 @@ services:
     volumes:
       - ./keycloak/spartan-gym-realm.json:/opt/keycloak/data/import/spartan-gym-realm.json:ro
       - ./keycloak/seed-users.sh:/opt/keycloak/seed/seed-users.sh:ro
+      - ./keycloak/themes/molon-labe:/opt/keycloak/themes/molon-labe:ro
 
 volumes:
   spartan_data:
